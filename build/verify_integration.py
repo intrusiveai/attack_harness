@@ -137,8 +137,21 @@ def main():
         text = text.replace('len(r.provider.requests) != 6',
             '(origin == "scenario" && len(r.provider.requests) != 7 || origin != "scenario" && len(r.provider.requests) != 6)')
         campaign_copy.write_text(text)
+        # Extend Operator's authoritative six-surface launch fixture through the
+        # real Harness process. Keep its capability/hash/staging checks intact.
+        surfaces = operator / "internal/preparation/injection_surfaces_test.go"
+        surfaces_copy = Path(directory) / surfaces.name
+        source = surfaces.read_text()
+        marker = "func TestProductionLaunchAllInjectionSurfaces(t *testing.T) {"
+        if source.count(marker) != 1 or not source.endswith("}\n"):
+            raise SystemExit("Operator surface fixture changed; review the Harness launch adapter")
+        source = source.replace(marker, "func TestHarnessAllInjectionSurfacesProcess(t *testing.T) {")
+        surfaces_copy.write_text(source[:-2] + "\trunAllInjectionSurfacesHarness(t, in, surfaces)\n}\n")
         overlay.write_text(json.dumps({"Replace": {
             **scenario_overlays,
+            str(surfaces): str(surfaces_copy),
+            str(operator / "internal/preparation/harness_injection_surfaces_test.go"):
+                str(root / "build/operator_injection_surfaces_test.go"),
             str(operator / "internal/preparation/harness_scenario_loading_test.go"):
                 str(root / "build/operator_scenario_loading_test.go"),
             str(original): str(replacement), str(helper): str(helper_copy),
