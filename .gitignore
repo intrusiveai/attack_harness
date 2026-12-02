@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 dist/
+release-notes/*.generated.md
 *.egg-info/
 .pytest_cache/
 __pycache__/

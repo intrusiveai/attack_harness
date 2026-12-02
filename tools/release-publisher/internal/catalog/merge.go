@@ -39,8 +39,14 @@ func MergeCatalogEntry(productID string, current, entryJSON []byte) ([]byte, err
 	if err := decode(entryJSON, &entry); err != nil {
 		return nil, fmt.Errorf("decode catalog entry: %w", err)
 	}
-	if product.UsesSharedContract() && entry.ContractPackageVersion == "" {
+	if slices.Contains(entry.Tags, "release") && entry.ReleaseNotes == nil {
+		return nil, errors.New("release publication requires release_notes; submit a UTF-8 notes file")
+	}
+	if product.UsesHarnessContract() && entry.ContractPackageVersion == "" {
 		return nil, errors.New("catalog publication requires contract_package_version from the released artifact")
+	}
+	if product.UsesInterceptorContract() && entry.InterceptorContractVersion == "" {
+		return nil, errors.New("catalog publication requires interceptor_contract_version from the released artifact")
 	}
 	// latest is a property of the merged catalog, not a caller-selected position.
 	entry.Latest = true
@@ -55,12 +61,24 @@ func MergeCatalogEntry(productID string, current, entryJSON []byte) ([]byte, err
 		index.Releases = append([]Entry{entry}, index.Releases...)
 	} else {
 		existing := index.Releases[position]
-		if existing.ContractPackageVersion != entry.ContractPackageVersion {
+		if slices.Contains(existing.Tags, "release") && existing.ReleaseNotes != nil && (entry.ReleaseNotes == nil || *existing.ReleaseNotes != *entry.ReleaseNotes) {
+			return nil, errors.New("cannot replace or remove the notes of a published release")
+		}
+		for _, contract := range []struct {
+			name          string
+			before, after ContractVersion
+		}{
+			{"contract_package_version", existing.ContractPackageVersion, entry.ContractPackageVersion},
+			{"interceptor_contract_version", existing.InterceptorContractVersion, entry.InterceptorContractVersion},
+		} {
+			if contract.before == contract.after {
+				continue
+			}
 			// Completing missing metadata is separate from promotion and preserves visibility.
-			metadataOnly := existing.ContractPackageVersion == "" && sameReleaseArtifacts(existing, entry) && slices.Equal(existing.Tags, entry.Tags)
+			metadataOnly := contract.before == "" && sameReleaseArtifacts(existing, entry) && slices.Equal(existing.Tags, entry.Tags)
 			rebuiltCandidate := !slices.Contains(existing.Tags, "release") && !slices.Contains(entry.Tags, "release") && !sameReleaseArtifacts(existing, entry)
 			if !metadataOnly && !rebuiltCandidate {
-				return nil, errors.New("contract_package_version must retain the artifact's identity through promotion and final publication")
+				return nil, fmt.Errorf("%s must retain the artifact's identity through promotion and final publication", contract.name)
 			}
 		}
 		if slices.Contains(existing.Tags, "release") && (!slices.Contains(entry.Tags, "release") || !sameReleaseArtifacts(existing, entry)) {

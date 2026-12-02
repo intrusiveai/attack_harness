@@ -1,8 +1,9 @@
 # Attack Harness catalog publisher
 
 Attack Harness uses this product-local publisher to update its image release
-catalog. The active entrypoint is `scripts/publish-catalog.sh`, called by the
-repository's `.github/workflows/publish-catalog.yml`. Image compatibility is
+catalog and reviewed final release notes. The active entrypoint is
+`scripts/publish-catalog.sh`, called by the repository's
+`.github/workflows/publish-catalog.yml`. Image compatibility is
 embedded in the Harness image and checked by Operator; it is not published as an
 external approval record.
 
@@ -40,18 +41,34 @@ release artifacts before assuming the configured AWS role.
 
 Required variables are `AWS_REGION`, `CONTENT_BUCKET`,
 `CLOUDFRONT_DISTRIBUTION_ID`, and `CATALOG_PUBLISHER_ROLE_ARN`. The OIDC subject keys,
-in order, are `repository_id`, `repository_owner_id`, `environment`, `ref`, and
+in order, are `repository_id`, `repository_owner_id`, `context`, `ref`, and
 `workflow_ref`; the role audience is `sts.amazonaws.com`.
 
-With the authorized temporary credentials and a validated entry, the workflow
-invokes this command from `tools/release-publisher`:
+Validate first, then publish with authorized temporary credentials. From
+`tools/release-publisher`:
 
 ```sh
-bash scripts/publish-catalog.sh /absolute/path/release-index-entry.json attack_harness
+go run ./cmd/catalog-publisher catalog prepare --product attack_harness \
+  --entry /absolute/path/release-index-entry.json \
+  --notes /absolute/path/release-notes.md --output /absolute/path/prepared-entry.json
+bash scripts/publish-catalog.sh /absolute/path/release-index-entry.json attack_harness \
+  /absolute/path/release-notes.md
 ```
 
-Candidates use `tags: ["rc"]`; final releases use `tags: ["release"]`. An entry
-binds a versioned GHCR image reference, its exact OCI index digest, and
+Validate the entry and notes before acquiring AWS credentials. Candidates use
+`tags: ["rc"]` and omit the notes argument. Final releases use `tags: ["release"]`
+and require the reviewed, nonempty UTF-8 file. Harness selects
+`release-notes/<version>.md` from its release checkout and verifies it against the
+GitHub Release body and promotion evidence. The publisher derives the notes URL
+and SHA-256 from the exact bytes; do not construct that metadata manually.
+
+Notes are uploaded create-only to this product's notes prefix, read back, and
+verified publicly before the catalog is updated. Published final notes cannot be
+changed or removed. Identical retries use the same file. Historical catalog entries
+without notes remain readable. See the [maintainer guide](../../../.github/maintainers/CANDIDATE_RELEASES.md#3-prepare-and-review-release-notes)
+for draft generation, review, and verification.
+
+An entry binds a versioned GHCR image reference, its exact OCI index digest, and
 `contract_package_version`. The product generator reads the shared package version
 from both verified platform images and rejects disagreement. Use exact
 `major.minor.patch` without a `v` prefix, leading zeroes, suffix, or whitespace

@@ -7,7 +7,8 @@ they are not part of installing or running Attack Harness through Operator.
 Complete the one-time setup before your first release. For later releases, start
 at [Publish and qualify a candidate](#publish-and-qualify-a-candidate).
 
-These workflows publish images and the website's release catalog. Compatibility
+These workflows publish images, reviewed final release notes, and the website's
+release catalog. Compatibility
 is verified locally from each image using the exact
 [approved interface and test provenance](../../docs/INTEGRATION.md#locked-contract-and-runtime).
 Catalog publication requires the production reviewer. The guest's execution,
@@ -23,7 +24,7 @@ than rerunning an old tagged workflow.
 
 | Event | Checks and release work |
 | --- | --- |
-| PR opened, updated or reopened | `context` tests the publisher; `verify` runs source-lock/syntax checks, Python unit tests and shared-contract fixtures (`make test-pr`). No Docker builds or campaign integration. |
+| PR opened, updated or reopened | `context` tests the publisher and requires notes for candidate-to-main PRs; `verify` runs source-lock/syntax checks, Python unit tests and shared-contract fixtures (`make test-pr`). No Docker builds or campaign integration. |
 | Merge or direct push to `candidate-v*` | Both native architectures run the full process integration, packaged Python suite, reproducible image builds and stopped-image inspection before prerelease publication. |
 | Candidate PR merged into `main` | Promotion eligibility and existing-image checks, followed by promotion/catalog publication. No rebuild or test-suite rerun. |
 | Other PR closure or push to `main` | No full verification or publication. |
@@ -103,7 +104,10 @@ must already exist; routine publication does not deploy infrastructure or the si
    environment, protected `v*` tags, audience `sts.amazonaws.com`, and the exact
    local workflow path `.github/workflows/publish-catalog.yml`.
    Step 5 supplies the matching custom subject. Retain the existing role for
-   catalog publication; this workflow publishes catalog entries only.
+   catalog and notes publication. Its permissions must include only this product's
+   catalog and `docs/release-notes/attack_harness/*` prefix. The releases-service
+   rollout must enforce create-only notes writes and preserve notes during site
+   deployment; routine product publication does not deploy that infrastructure.
 2. Open **Settings → Environments → production**, creating the environment if
    necessary. Under **Deployment branches and tags**, select **Selected branches
    and tags** and add a **Tag** rule for `v*`. After checking other consumers,
@@ -306,6 +310,7 @@ identify the repository, environment, tag, and workflow file.
    `candidate-v1.2.3` in this repository from the intended source, including the
    release workflows. A SemVer prerelease suffix is allowed; build metadata is
    not. Do not reuse a version that already has its final `v1.2.3` tag.
+   Keep the package version in `pyproject.toml` aligned with the candidate version.
 2. Push the branch. Later direct pushes and merges into that branch also start
    a new build. A pull-request check alone does not publish a candidate.
 3. Open **Actions → verify-candidate** and select the run for that exact branch
@@ -343,7 +348,57 @@ pulls. The unique candidate image tag and recorded index digest identify the exa
 build even after another push changes the rolling tag. Catalog entries retain
 image digests to identify the published bytes; they are not compatibility records.
 
-### 3. Run QA against the published image
+### 3. Prepare and review release notes
+
+1. Use `.github/release.yml` to categorize merged PRs. Apply `breaking-change`,
+   `enhancement`, `bug`, or `dependencies` as appropriate. These repository labels
+   must exist. The catch-all category retains uncategorized changes for review.
+   Apply `skip-release-notes` only to changes with no user-facing impact, such as
+   release-process maintenance. Do not exclude product behavior changes merely
+   because the same PR also updates CI. Catalog labels `rc` and `release` have a
+   separate purpose and do not categorize notes.
+2. Commit and push the category configuration before generating notes. Select the
+   previous **qualified final** release explicitly, not the most recent candidate
+   tag. On the candidate checkout, substitute the intended version and prior tag:
+
+   ```sh
+   version=v1.2.3
+   previous_version=v1.2.2
+   release_commit=$(git rev-parse HEAD)
+   mkdir -p release-notes
+   gh api --method POST repos/intrusiveai/attack_harness/releases/generate-notes \
+     -f tag_name="$version" -f target_commitish="$release_commit" \
+     -f previous_tag_name="$previous_version" \
+     -f configuration_file_path=.github/release.yml \
+     --jq '.body' > "release-notes/$version.generated.md"
+   ```
+
+   This generates a draft without creating or publishing a GitHub Release. For
+   the first release only, omit `previous_tag_name` and review the full scope.
+   For an existing tag GitHub ignores `target_commitish`; verify its source rather
+   than moving it. Generation requires repository Contents write access. See
+   [GitHub's generated-notes API](https://docs.github.com/en/rest/releases/releases#generate-release-notes-content-for-a-release).
+3. Edit the draft into `release-notes/<version>.md`. Describe user-visible changes,
+   fixes, breaking behavior, and upgrade steps. Check the commit range for direct
+   changes absent from the generated PR list. Remove internal process details and
+   private-only references. A maintenance-only version can state that there are
+   no user-facing changes; do not invent features to fill the notes.
+4. Commit the reviewed, nonempty UTF-8 Markdown file to the candidate before its
+   final build and QA. Generated drafts are ignored by Git. A candidate may publish
+   without notes; candidate-to-main PR checks and promotion require the final file.
+   Presence checks do not replace editorial review or qualification.
+
+   ```sh
+   python3 -m build.publish_candidate check-notes --version "$version"
+   ```
+
+   The publisher uses this fixed path from the selected release checkout; no
+   arbitrary notes path or manual entry JSON is supplied to the catalog workflow.
+   Prepare notes before the final QA pass because a notes commit changes the
+   source tree and triggers a new candidate run. Review any later notes changes
+   with that new candidate rather than changing an existing immutable tag.
+
+### 4. Run QA against the published image
 
 1. Run Operator QA against the recorded candidate image, covering the intended
    host/runtime and live provider/target scenarios. Retain the unique candidate
@@ -362,17 +417,21 @@ image digests to identify the published bytes; they are not compatibility record
 
 1. Confirm that the PR head is the source recorded in the tested candidate and
    its catalog publication succeeded. Have the maintainer review the recorded
-   QA evidence.
+   QA evidence and committed `release-notes/<version>.md` together.
 2. Merge the same-repository candidate PR into `main`. This merge is the QA
    sign-off. A direct local merge pushed to `main`, an ordinary `main` push, or
    closing a PR without merging it does not trigger promotion.
 3. Open the merge's **verify-candidate** run and wait for promotion to succeed.
    It verifies source and tree identity and successful build jobs, copies the exact
    OCI index to `:latest` without rebuilding, and creates the final GitHub Release
-   at `v1.2.3`. The unique candidate prerelease remains as evidence.
+   at `v1.2.3` with the exact reviewed notes as its body and as a release asset.
+   `candidate.json` retains the machine-readable promotion/QA evidence and the
+   notes SHA-256. The unique candidate prerelease remains as evidence.
 4. Open the **publish release catalog** run at `v1.2.3`, approve its `production`
    deployment when prompted, and wait for success. This is a separate run from
-   the candidate catalog publication.
+   the candidate catalog publication. It checks the notes against the promoted
+   bytes, snapshots and validates them with `catalog prepare` before AWS access,
+   then verifies uploaded/public notes before publishing their catalog link.
 5. Confirm the public catalog has a final `v1.2.3` entry with `tags: ["release"]`,
    image `ghcr.io/intrusiveai/attack_harness:v1.2.3`, the tested index digest,
    and the candidate's unchanged `contract_package_version`.
@@ -384,6 +443,22 @@ image digests to identify the published bytes; they are not compatibility record
    [the contract lock](../../build/contract-lock.json) for that release.
    No site build or redeployment is needed. Use a new version for further candidate
    work; promotion freezes `v1.2.3` against later candidate writes.
+7. Follow the version's **release notes** link and verify its exact bytes and hash:
+
+   ```sh
+   version=v1.2.3
+   curl --fail --silent --show-error \
+     https://releases.intrusive.ai/docs/releases/attack_harness.json -o /tmp/harness-catalog.json
+   notes_url=$(jq -er --arg version "$version" '.releases[] | select(.version == $version) | .release_notes.url' /tmp/harness-catalog.json)
+   curl --fail --silent --show-error "https://releases.intrusive.ai$notes_url" -o /tmp/harness-published-notes.txt
+   cmp "release-notes/$version.md" /tmp/harness-published-notes.txt
+   shasum -a 256 /tmp/harness-published-notes.txt
+   jq -er --arg version "$version" '.releases[] | select(.version == $version) | .release_notes.sha256' /tmp/harness-catalog.json
+   ```
+
+   Notes use `text/plain; charset=utf-8` and
+   `public,max-age=31536000,immutable`. Historical catalog entries without notes
+   remain valid and are not rewritten by this process.
 
 ## Recover from a failed publication
 
@@ -418,7 +493,10 @@ image digests to identify the published bytes; they are not compatibility record
    ```
 
    Wait for approval and successful public delivery, then repeat the final
-   catalog checks above. Do not rebuild or replace the stable image.
+   catalog checks above. Reuse the exact committed notes bytes. Do not rebuild or
+   replace the stable image or edit the GitHub Release body. Final notes cannot
+   be replaced or removed. An unreferenced notes object after a failed catalog
+   write is safe to reuse with the same verified inputs.
 
 The local catalog publisher merges one generated entry, preserves unrelated
 history, and refuses final-image replacement or demotion. Never upload a full
@@ -429,10 +507,10 @@ stable list.
 ## Verify locally and update the publisher
 
 The reviewed bundle in `tools/release-publisher` comes from releases commit
-`0a88c3564b5266581dc94d3f1ce71880cac2376a`. Its `publisher-source.json` records the
+`bc76ac0e749a04b0ed15c13f3904f6f0a2b73e7c`. Its `publisher-source.json` records the
 upstream revision and per-file SHA-256 hashes. Its `local_overrides` section
-records the catalog-only documentation adjustment. Executable publisher files
-retain their upstream identities; this repository invokes only catalog publication.
+records the product-specific documentation adjustment. Executable publisher files
+retain their upstream identities; this repository publishes its catalog and notes.
 
 1. Install Go 1.26.5, Python 3, Bash, jq, and curl. From the repository root, run:
 

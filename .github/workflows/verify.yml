@@ -30,6 +30,11 @@ jobs:
           persist-credentials: false
       - id: release
         run: python3 -m build.publish_candidate context
+      - name: Require reviewed notes before merging a candidate into main
+        if: steps.release.outputs.mode == 'verify' && github.event.pull_request.base.ref == 'main' && startsWith(github.event.pull_request.head.ref, 'candidate-v')
+        env:
+          CANDIDATE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: python3 -m build.publish_candidate check-notes --version "${CANDIDATE_BRANCH#candidate-}"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.release.outputs.mode == 'verify' || steps.release.outputs.mode == 'publish'
         with:
