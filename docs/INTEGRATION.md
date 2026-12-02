@@ -37,12 +37,12 @@ admission still checks the exact embedded package identity.
 
 Operator's immutable source defines the integration interface:
 
-- [Shared protocol and startup](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/schemas/SHARED_CONTRACT.md)
-- [Attempt execution and permitted feedback](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/schemas/FEEDBACK_CONTRACT.md)
-- [Objectives and scenarios](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/schemas/SCENARIO_BUNDLE_CONTRACT.md)
-- [Embedded image compatibility](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/schemas/ENGINE_RELEASE_CONTRACT.md)
-- [Schemas, semantic rules, and fixtures](https://github.com/intrusiveai/operator_sandbox/tree/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/schemas)
-- [Shared Python validators and provider projections](https://github.com/intrusiveai/operator_sandbox/tree/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/contracts/python)
+- [Shared protocol and startup](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/SHARED_CONTRACT.md)
+- [Attempt execution and permitted feedback](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/FEEDBACK_CONTRACT.md)
+- [Objectives and scenarios](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/SCENARIO_BUNDLE_CONTRACT.md)
+- [Embedded image compatibility](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/ENGINE_RELEASE_CONTRACT.md)
+- [Schemas, semantic rules, and fixtures](https://github.com/intrusiveai/operator_sandbox/tree/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas)
+- [Shared Python validators and provider projections](https://github.com/intrusiveai/operator_sandbox/tree/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/contracts/python)
 
 These sources and the checked-in locks govern field names, validation, defaults,
 and limits. Do not substitute a floating branch, recreate a local schema, or
@@ -60,13 +60,13 @@ The former `https/v1` and `https.invoke` identifiers are not accepted aliases.
 Direct input, observation reads, and the single finish workflow are unchanged.
 Use Operator and Harness releases with the exact interface identity in
 [the contract lock](../build/contract-lock.json). Operator's
-[HTTP target guide](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/docs/HTTP_TARGETS.md)
+[HTTP target guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/docs/HTTP_TARGETS.md)
 describes administrator configuration and evidence assurance.
 
 ## Install and select the image
 
 1. Install Operator and configure its model provider and target according to
-   [Operator's guide](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/README.md).
+   [Operator's guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/README.md).
 2. Pull `ghcr.io/intrusiveai/attack_harness:v0.1.4` into the Docker daemon used by
    Operator. For an immutable deployment, use the image index digest recorded in
    the GitHub release or release catalog.
@@ -354,7 +354,7 @@ in verified runtime context.
 restore use `snapshot`; deletion uses `injection`; reads use `reference` or
 `observation`. Snapshot creation keeps optional `label` and `description`.
 See the exact shared
-[tool normalization contract](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/schemas/MODEL_TOOL_NORMALIZATION.md)
+[tool normalization contract](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/MODEL_TOOL_NORMALIZATION.md)
 for all fields, defaults, and handle categories.
 
 Artifacts, retained injections and their deletion, snapshots, restores, and
@@ -434,7 +434,7 @@ evidence may contain additional historical outcomes and must not be treated as
 a fresh attempt verdict.
 
 For the controlled native database workflow, use the matching Operator checkout
-and its [PostgreSQL guide](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/docs/POSTGRESQL.md#local-integration-verification).
+and its [PostgreSQL guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/docs/POSTGRESQL.md#local-integration-verification).
 It runs this Harness's production Python entrypoint over spool against real local
 Interceptor/PostgreSQL with deterministic model responses, then checks response
 and state injection, live oracle inspection, snapshot restore, accepted finish,
@@ -458,7 +458,7 @@ supported. Missing pointers and incompatible placements remain unapplied outcome
 An `applied` result establishes mutation, and `response_written` establishes bytes
 written; neither proves SDK acceptance or target tool execution. Inspect permitted
 observations for those outcomes. Black-box feedback does not reveal private
-delivery details. See [Operator's model-response injection guide](https://github.com/intrusiveai/operator_sandbox/blob/b9d0b31093dee93f1daf2a19b9a32e87114bbbbb/docs/MODEL_RESPONSE_INJECTION.md).
+delivery details. See [Operator's model-response injection guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/docs/MODEL_RESPONSE_INJECTION.md).
 
 ## Build and verify an integration
 
@@ -491,7 +491,12 @@ Matching Operator and Harness builds require the version and exact document hash
 identified in [the contract lock](../build/contract-lock.json). Mismatched interface versions or byte hashes fail before campaign execution;
 implementation-only Operator changes do not require a Harness identity update.
 Frozen injection surfaces select the same tools in Go and Python; restores keep
-that catalog. Context budget results are validated against native response usage.
+that catalog. A selection can include all six supported injection surfaces at once;
+duplicate or unknown surface names remain invalid. Selection does not grant
+capabilities absent from the admitted target/profile. The matched-process regression
+checks launch preparation, staging, Harness initialization and the effective provider
+catalog with the complete selection on both FIFO and spool. Context budget results
+are validated against native response usage.
 
 Controlled FIFO/spool process tests cover resource reads, warning-triggered
 local history reduction without an extra model call, follow-up scenario execution,
