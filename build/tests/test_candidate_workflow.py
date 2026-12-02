@@ -165,9 +165,12 @@ class FakeGitHub:
     def download_entry(self, tag, directory):
         return json.loads(self.releases[tag]["files"]["release-index-entry.json"])
 
-    def create_release(self, tag, source, metadata, files, prerelease):
+    def download_evidence(self, tag, directory):
+        return json.loads(self.releases[tag]["files"]["candidate.json"])
+
+    def create_release(self, tag, source, metadata, files, prerelease, notes=None):
         self.tags[tag] = source
-        result = {"draft": False, "body": release.MARKER + "\n" + json.dumps(metadata),
+        result = {"draft": False, "body": notes.decode("utf-8") if notes is not None else release.MARKER + "\n" + json.dumps(metadata),
                   "html_url": "https://github.com/" + release.REPOSITORY + "/releases/tag/" + tag,
                   "prerelease": prerelease, "files": {p.name: p.read_bytes() for p in files}}
         self.releases[tag] = result
@@ -194,11 +197,36 @@ class DockerIdentityTest(unittest.TestCase):
             _local_image_id("docker", "linux/arm64", "sha256:" + "a" * 64, "sha256:" + "b" * 64)
 
 
+class GitHubEvidenceTest(unittest.TestCase):
+    def test_downloaded_final_evidence_requires_matching_asset_digest(self):
+        github = release.GitHub()
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            raw = b'{"source_commit":"retained"}\n'
+
+            def download(*command):
+                self.assertEqual(command[:4], ("gh", "release", "download", "v1.2.3"))
+                self.assertIn("candidate.json", command)
+                (directory / "candidate.json").write_bytes(raw)
+
+            for checksum in (release.digest(raw), "sha256:" + "0" * 64, None):
+                with patch.object(release, "run", side_effect=download), patch.object(
+                        github, "release", return_value={"assets": [{"name": "candidate.json", "digest": checksum}]}):
+                    if checksum == release.digest(raw):
+                        self.assertEqual(github.download_evidence("v1.2.3", directory), json.loads(raw))
+                    else:
+                        with self.assertRaisesRegex(ValueError, "asset digest"):
+                            github.download_evidence("v1.2.3", directory)
+
+
 class CandidateWorkflowTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
+        self.notes = self.directory / "release-notes" / "v1.2.3.md"
+        self.notes.parent.mkdir()
+        self.notes.write_bytes(b"# Attack Harness v1.2.3\n\nImproved campaign reporting.\n")
         self.github, self.registry = FakeGitHub(), FakeRegistry()
         for platform in release.PLATFORMS:
             make_archive(self.directory, platform)
@@ -270,13 +298,13 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.assertEqual(candidate_entry["contract_package_version"], package_version)
         evidence = json.loads(self.github.releases[tag]["files"]["candidate.json"])
         self.assertTrue(all("record" not in p for p in evidence["platforms"]))
-        release.promote(self.github, self.registry, 42, self.directory)
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         snapshot = self.github.releases["v1.2.3"]["body"]
         self.github.pr["body"] = "Later edits must not change the retained QA sign-off."
-        release.promote(self.github, self.registry, 42, self.directory)
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         self.assertEqual(self.github.releases["v1.2.3"]["body"], snapshot)
         final_entry = json.loads(release.catalog_context(
-            self.github, self.registry, "v1.2.3", SOURCE, self.directory)["entry_json"])
+            self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)["entry_json"])
         remote.assert_not_called()
         self.assertEqual(self.registry.raw(release.IMAGE + ":latest"), candidate)
         self.assertEqual(self.github.tags["v1.2.3"], SOURCE)
@@ -313,9 +341,11 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.assertEqual(candidate["tags"], ["rc"])
         self.assertEqual(candidate["contract_package_version"],
                          json.loads(Path("build/contract-lock.json").read_bytes())["package"]["package_version"])
-        release.promote(self.github, self.registry, 42, self.directory)
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         entry.write_text(release.catalog_context(
-            self.github, self.registry, "v1.2.3", SOURCE, self.directory)["entry_json"])
+            self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)["entry_json"])
+        run("catalog-publisher", "catalog", "prepare", "--product", "attack_harness",
+            "--entry", entry, "--notes", self.notes, "--output", entry)
         run("catalog-publisher", "catalog", "merge", "--product", "attack_harness",
             "--entry", entry, "--current", catalog, "--output", catalog)
         final, retained_candidate = json.loads(catalog.read_bytes())["releases"]
@@ -325,6 +355,83 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.assertEqual(final["digest"], release.digest(self.registry.raw(release.IMAGE + ":latest")))
         self.assertEqual(retained_candidate, dict(candidate, latest=False))
         self.assertEqual(final["image"], release.IMAGE + ":v1.2.3")
+        notes_hash = release.digest(self.notes.read_bytes()).removeprefix("sha256:")
+        self.assertEqual(final["release_notes"], {
+            "url": f"/docs/release-notes/attack_harness/v1.2.3/{notes_hash}.txt",
+            "sha256": notes_hash})
+
+    def test_reviewed_notes_are_exact_github_body_and_catalog_input(self):
+        self.notes.write_bytes("# Changes\r\n\r\nMore useful diagnostics — no migration needed.\r\n".encode())
+        self.publish()
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+        final = self.github.releases["v1.2.3"]
+        self.assertEqual(final["body"].encode(), self.notes.read_bytes())
+        self.assertEqual(final["files"]["v1.2.3.md"], self.notes.read_bytes())
+        evidence = json.loads(final["files"]["candidate.json"])
+        self.assertEqual(evidence["promotion"]["release_notes_sha256"],
+                         release.digest(self.notes.read_bytes())[7:])
+        context = release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE,
+                                          self.directory, notes_root=self.directory)
+        self.assertEqual(context["notes_file"], "release-notes/v1.2.3.md")
+
+    def test_candidate_does_not_require_or_publish_notes(self):
+        self.notes.unlink()
+        self.publish()
+        result = release.catalog_context(self.github, self.registry, "v1.2.3-candidate.123.1",
+                                         SOURCE, self.directory, notes_root=self.directory)
+        self.assertEqual(result["notes_file"], "")
+
+    def test_notes_cli_checks_without_github_or_aws_credentials(self):
+        root = str(Path(__file__).resolve().parents[2])
+        command = [sys.executable, "-m", "build.publish_candidate", "check-notes", "--version", "v1.2.3"]
+        result = subprocess.run(command, cwd=self.directory, env=dict(os.environ, PYTHONPATH=root),
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.notes.unlink()
+        result = subprocess.run(command, cwd=self.directory, env=dict(os.environ, PYTHONPATH=root),
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("release-notes/v1.2.3.md", result.stderr)
+
+    def test_missing_empty_invalid_or_escaping_notes_prevent_promotion(self):
+        self.publish()
+        copies = list(self.registry.copies)
+        for raw in (None, b"", b" \n", b"\xff", b"text\0text"):
+            if raw is None:
+                self.notes.unlink()
+            else:
+                self.notes.write_bytes(raw)
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "release notes"):
+                release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+            self.assertNotIn("v1.2.3", self.github.tags)
+            self.assertNotIn("v1.2.3", self.github.releases)
+            self.assertEqual(self.registry.copies, copies)
+            self.assertEqual(len(self.github.dispatches), 1)
+        self.notes.unlink()
+        self.notes.symlink_to(Path(__file__).resolve())
+        with self.assertRaisesRegex(ValueError, "release notes"):
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+
+    def test_final_notes_cannot_be_changed_on_retry_or_catalog_publication(self):
+        self.publish()
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+        copies, dispatches = list(self.registry.copies), list(self.github.dispatches)
+        self.notes.write_text("Changed after promotion.\n")
+        with self.assertRaisesRegex(ValueError, "replace final release notes"):
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+        with self.assertRaisesRegex(ValueError, "reviewed bytes"):
+            release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE,
+                                    self.directory, notes_root=self.directory)
+        self.assertEqual(self.registry.copies, copies)
+        self.assertEqual(self.github.dispatches, dispatches)
+
+    def test_changed_github_body_is_not_accepted_as_reviewed_notes(self):
+        self.publish()
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+        self.github.releases["v1.2.3"]["body"] = "Unreviewed edits"
+        with self.assertRaisesRegex(ValueError, "reviewed bytes"):
+            release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE,
+                                    self.directory, notes_root=self.directory)
 
     def test_stale_build_preserves_immutable_evidence_without_moving_version(self):
         self.publish()
@@ -388,9 +495,9 @@ class CandidateWorkflowTest(unittest.TestCase):
             return read_bytes(path)
 
         with patch.object(Path, "read_bytes", read):
-            release.promote(self.github, self.registry, 42, self.directory)
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
             final = json.loads(release.catalog_context(
-                self.github, self.registry, "v1.2.3", SOURCE, self.directory)["entry_json"])
+                self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)["entry_json"])
         self.assertEqual(final["contract_package_version"], original["contract_package_version"])
         self.assertEqual(final["digest"], original["digest"])
 
@@ -410,7 +517,7 @@ class CandidateWorkflowTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "catalog entry differs"):
                     release.catalog_context(self.github, self.registry, tag, SOURCE, self.directory)
                 with self.assertRaisesRegex(ValueError, "candidate catalog entry differs"):
-                    release.promote(self.github, self.registry, 42, self.directory)
+                    release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
                 self.assertNotIn("v1.2.3", self.github.releases)
                 self.assertNotIn(release.IMAGE + ":latest", self.registry.images)
 
@@ -423,7 +530,7 @@ class CandidateWorkflowTest(unittest.TestCase):
             platform["contract"]["package_version"] = "99.0.0"
         candidate["body"] = release.MARKER + "\n" + json.dumps(evidence)
         with self.assertRaisesRegex(ValueError, "differs from embedded compatibility"):
-            release.promote(self.github, self.registry, 42, self.directory)
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         with self.assertRaisesRegex(ValueError, "differs from embedded compatibility"):
             release.catalog_context(self.github, self.registry, tag, SOURCE, self.directory)
         self.assertNotIn(release.IMAGE + ":latest", self.registry.images)
@@ -433,17 +540,17 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.github.refs[BRANCH] = "c" * 40
         self.publish("124.1", "c" * 40)
         with self.assertRaisesRegex(ValueError, "merged candidate head"):
-            release.promote(self.github, self.registry, 42, self.directory)
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
 
     def test_merge_tree_change_and_stale_promotion_fail(self):
         self.publish()
         self.github.tree[MERGE] = "different"
         with self.assertRaisesRegex(ValueError, "merge changed"):
-            release.promote(self.github, self.registry, 42, self.directory)
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         self.github.tree[MERGE] = "tree"
         self.github.refs["main"] = "d" * 40
         with self.assertRaisesRegex(ValueError, "main has advanced"):
-            release.promote(self.github, self.registry, 42, self.directory)
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         self.assertNotIn(release.IMAGE + ":latest", self.registry.images)
 
     def test_failed_build_or_different_inspection_never_publishes(self):
@@ -518,7 +625,7 @@ class CandidateWorkflowTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "did not both succeed"):
             release.catalog_context(self.github, self.registry, "v1.2.3-candidate.123.1", SOURCE, self.directory)
         with self.assertRaisesRegex(ValueError, "did not both succeed"):
-            release.promote(self.github, self.registry, 42, self.directory)
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         self.assertNotIn(release.IMAGE + ":latest", self.registry.images)
 
     def test_catalog_rejects_wrong_source_or_incomplete_platform_evidence(self):
@@ -533,7 +640,7 @@ class CandidateWorkflowTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires both platforms"):
             release.catalog_context(self.github, self.registry, tag, SOURCE, self.directory)
         with self.assertRaisesRegex(ValueError, "requires both platforms"):
-            release.promote(self.github, self.registry, 42, self.directory)
+            release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
 
     def test_failed_publication_retry_reuses_successful_build_jobs(self):
         self.publish("123.2")
@@ -569,17 +676,17 @@ class CandidateWorkflowTest(unittest.TestCase):
 
     def test_final_catalog_requires_matching_merged_pr_and_candidate_bytes(self):
         self.publish()
-        release.promote(self.github, self.registry, 42, self.directory)
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
         self.github.pr["merged"] = False
         with self.assertRaisesRegex(ValueError, "QA sign-off"):
-            release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE, self.directory)
+            release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)
         self.github.pr["merged"] = True
         final = self.github.releases["v1.2.3"]
-        evidence = json.loads(final["body"].removeprefix(release.MARKER + "\n"))
+        evidence = json.loads(final["files"]["candidate.json"])
         evidence["index_digest"] = "sha256:" + "f" * 64
-        final["body"] = release.MARKER + "\n" + json.dumps(evidence)
+        final["files"]["candidate.json"] = json.dumps(evidence).encode()
         with self.assertRaisesRegex(ValueError, "promotion changed"):
-            release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE, self.directory)
+            release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)
 
     @patch("urllib.request.urlopen", side_effect=AssertionError("compatibility API must not be queried"))
     def test_historical_candidate_records_do_not_require_remote_verification(self, remote):
@@ -590,8 +697,8 @@ class CandidateWorkflowTest(unittest.TestCase):
         for platform in evidence["platforms"]:
             platform["record"] = {"image_digest": platform["image_digest"]}
         candidate["body"] = release.MARKER + "\n" + json.dumps(evidence)
-        release.promote(self.github, self.registry, 42, self.directory)
-        release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE, self.directory)
+        release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+        release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)
         remote.assert_not_called()
 
     def test_unsafe_versions_are_rejected(self):

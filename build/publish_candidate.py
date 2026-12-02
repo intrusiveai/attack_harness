@@ -70,6 +70,32 @@ def write_json(path, value):
     path.write_text(json.dumps(value, separators=(",", ":")) + "\n")
 
 
+def release_notes(version, root=Path(".")):
+    """Read reviewed notes from the selected product tree, never a moving draft."""
+    version_for("candidate-" + version)
+    path = root / "release-notes" / (version + ".md")
+    if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"reviewed release notes required at release-notes/{version}.md")
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("release notes must be UTF-8") from error
+    if not text.strip() or "\0" in text:
+        raise ValueError("release notes must be nonempty UTF-8 text without NUL bytes")
+    return path, raw
+
+
+def release_evidence(github, tag, release, directory):
+    # Candidates carry evidence in the body. Final releases retain it as an
+    # asset so their body is the exact reviewed text, with no reserved markup.
+    if release["prerelease"]:
+        if not release["body"].startswith(MARKER + "\n"):
+            raise ValueError("catalog publication requires a managed candidate")
+        return json.loads(release["body"].removeprefix(MARKER + "\n"))
+    return github.download_evidence(tag, directory)
+
+
 class GitHub:
     def api(self, path, method="GET", data=None, missing=False):
         command = ["gh", "api", f"repos/{REPOSITORY}/{path}", "--method", method]
@@ -92,8 +118,19 @@ class GitHub:
             "--pattern", "release-index-entry.json", "--dir", str(directory), "--clobber")
         return json.loads((directory / "release-index-entry.json").read_bytes())
 
-    def create_release(self, tag, source, metadata, files, prerelease):
-        body = MARKER + "\n" + json.dumps(metadata)
+    def download_evidence(self, tag, directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        run("gh", "release", "download", tag, "--repo", REPOSITORY,
+            "--pattern", "candidate.json", "--dir", str(directory), "--clobber")
+        raw = (directory / "candidate.json").read_bytes()
+        assets = self.release(tag)["assets"]
+        matches = [asset for asset in assets if asset["name"] == "candidate.json"]
+        if len(matches) != 1 or matches[0].get("digest") != digest(raw):
+            raise ValueError("downloaded release evidence differs from uploaded asset digest")
+        return json.loads(raw)
+
+    def create_release(self, tag, source, metadata, files, prerelease, notes=None):
+        body = notes.decode("utf-8") if notes is not None else MARKER + "\n" + json.dumps(metadata)
         ref = self.api("git/ref/tags/" + tag, missing=True)
         if ref:
             if ref["object"]["sha"] != source:
@@ -256,7 +293,7 @@ def publish(github, registry, directory, branch, source, run_id, gate_status):
     return "candidate image published; catalog workflow dispatched at " + tag
 
 
-def promote(github, registry, number, directory):
+def promote(github, registry, number, directory, notes_root=Path(".")):
     pr = github.api("pulls/" + str(number))
     if (not pr["merged"] or pr["base"]["ref"] != "main"
             or pr["head"]["repo"]["full_name"] != REPOSITORY):
@@ -290,24 +327,33 @@ def promote(github, registry, number, directory):
     candidate_entry = github.download_entry(tag, directory)
     if candidate_entry != catalog_entry(tag, image_digest, package_version):
         raise ValueError("candidate catalog entry differs from the verified image contract or identity")
+    notes_path, notes = release_notes(version, notes_root)
     directory.mkdir(parents=True, exist_ok=True)
     handoff, record = directory / "release-index-entry.json", directory / "candidate.json"
     write_json(handoff, catalog_entry(version, image_digest, package_version, promoted=True))
     # The merged PR is the maintainer's QA sign-off; retain its identity and
     # description, including the actual QA results/links entered before merging.
     promotion = {"pull_request": number, "merge_commit": pr["merge_commit_sha"],
-                 "qa_evidence_url": pr["html_url"], "qa_notes": pr.get("body") or ""}
+                 "qa_evidence_url": pr["html_url"], "qa_notes": pr.get("body") or "",
+                 "release_notes_sha256": hashlib.sha256(notes).hexdigest()}
     existing = github.release(version)
-    if existing and existing["body"].startswith(MARKER + "\n"):
-        previous = json.loads(existing["body"].removeprefix(MARKER + "\n"))
+    if existing:
+        previous = release_evidence(github, version, existing, directory)
         if {k: v for k, v in previous.items() if k != "promotion"} != evidence:
             raise ValueError("existing final release differs from candidate evidence")
+        if (previous["promotion"].get("release_notes_sha256") != promotion["release_notes_sha256"]
+                or existing["body"] != notes.decode("utf-8")):
+            raise ValueError("refusing to replace final release notes")
         # Preserve the original QA notes on retries even if the PR was later edited.
         promotion["qa_notes"] = previous["promotion"]["qa_notes"]
     evidence["promotion"] = promotion
     write_json(record, evidence)
+    # Upload the same snapshot used for the body and retained hash.
+    notes_path = directory / notes_path.name
+    notes_path.write_bytes(notes)
     # The stable tag freezes this version before latest changes, including across retries.
-    github.create_release(version, source, evidence, [handoff, record], prerelease=False)
+    github.create_release(version, source, evidence, [handoff, record, notes_path],
+                          prerelease=False, notes=notes)
     registry.copy("docker://" + IMAGE + "@" + image_digest, "latest")
     if digest(registry.raw(IMAGE + ":latest")) != image_digest:
         raise ValueError("latest does not resolve to the candidate index")
@@ -315,17 +361,18 @@ def promote(github, registry, number, directory):
     return "qualified candidate promoted to latest; final catalog workflow dispatched at " + version
 
 
-def catalog_context(github, registry, tag, source, directory):
+def catalog_context(github, registry, tag, source, directory, notes_root=Path(".")):
     """Publish only a generated entry bound to its tagged image and QA sign-off."""
     release = github.release(tag)
-    if not release or release["draft"] or not release["body"].startswith(MARKER + "\n"):
+    if not release or release["draft"]:
         raise ValueError("catalog publication requires a public managed release")
-    evidence = json.loads(release["body"].removeprefix(MARKER + "\n"))
+    evidence = release_evidence(github, tag, release, directory)
     version_for("candidate-" + evidence["version"])
     if (evidence["source_commit"] != source
             or github.api("git/ref/tags/" + tag)["object"]["sha"] != source):
         raise ValueError("catalog release source differs from the selected tag")
     promoted = tag == evidence["version"]
+    notes_file = ""
     if promoted:
         if release["prerelease"]:
             raise ValueError("final catalog entry requires a promoted release")
@@ -344,6 +391,11 @@ def catalog_context(github, registry, tag, source, directory):
         original = json.loads(candidate["body"].removeprefix(MARKER + "\n"))
         if {k: v for k, v in evidence.items() if k != "promotion"} != original:
             raise ValueError("promotion changed the candidate evidence or image identity")
+        _, notes = release_notes(tag, notes_root)
+        if (promotion.get("release_notes_sha256") != hashlib.sha256(notes).hexdigest()
+                or release["body"] != notes.decode("utf-8")):
+            raise ValueError("release notes differ from the promoted reviewed bytes")
+        notes_file = "release-notes/" + tag + ".md"
     elif (not release["prerelease"] or tag != evidence["evidence_tag"]
           or tag != evidence["version"] + "-candidate." + evidence["build_run_id"] + "." + evidence["build_run_attempt"]):
         raise ValueError("catalog candidate tag differs from its build evidence")
@@ -354,7 +406,7 @@ def catalog_context(github, registry, tag, source, directory):
         raise ValueError("catalog entry differs from the released image identity or lifecycle stage")
     if digest(registry.raw(entry["image"])) != entry["digest"]:
         raise ValueError("public image tag differs from the catalog digest")
-    return {"entry_json": json.dumps(entry, separators=(",", ":"))}
+    return {"entry_json": json.dumps(entry, separators=(",", ":")), "notes_file": notes_file}
 
 
 def verify_candidate_build(github, tag, source, evidence):
@@ -391,13 +443,20 @@ def verify_candidate_build(github, tag, source, evidence):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=("context", "publish", "promote", "catalog-context"))
+    parser.add_argument("operation", choices=("context", "publish", "promote", "catalog-context", "check-notes"))
     parser.add_argument("--directory", type=Path, default=Path("dist/publication"))
     parser.add_argument("--branch")
     parser.add_argument("--source")
     parser.add_argument("--pr", type=int)
     parser.add_argument("--gate-status")
+    parser.add_argument("--version")
     args = parser.parse_args()
+    if args.operation == "check-notes":
+        if not args.version:
+            parser.error("check-notes requires --version")
+        path, _ = release_notes(args.version)
+        print("Reviewed notes present: " + str(path))
+        return
     if args.operation == "context":
         result = context(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()),
                          os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"],
