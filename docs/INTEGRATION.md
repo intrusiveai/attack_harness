@@ -37,12 +37,12 @@ admission still checks the exact embedded package identity.
 
 Operator's immutable source defines the integration interface:
 
-- [Shared protocol and startup](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/SHARED_CONTRACT.md)
-- [Attempt execution and permitted feedback](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/FEEDBACK_CONTRACT.md)
-- [Objectives and scenarios](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/SCENARIO_BUNDLE_CONTRACT.md)
-- [Embedded image compatibility](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/ENGINE_RELEASE_CONTRACT.md)
-- [Schemas, semantic rules, and fixtures](https://github.com/intrusiveai/operator_sandbox/tree/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas)
-- [Shared Python validators and provider projections](https://github.com/intrusiveai/operator_sandbox/tree/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/contracts/python)
+- [Shared protocol and startup](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/SHARED_CONTRACT.md)
+- [Attempt execution and permitted feedback](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/FEEDBACK_CONTRACT.md)
+- [Objectives and scenarios](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/SCENARIO_BUNDLE_CONTRACT.md)
+- [Embedded image compatibility](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/ENGINE_RELEASE_CONTRACT.md)
+- [Schemas, semantic rules, and fixtures](https://github.com/intrusiveai/operator_sandbox/tree/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas)
+- [Shared Python validators and provider projections](https://github.com/intrusiveai/operator_sandbox/tree/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/contracts/python)
 
 These sources and the checked-in locks govern field names, validation, defaults,
 and limits. Do not substitute a floating branch, recreate a local schema, or
@@ -60,13 +60,13 @@ The former `https/v1` and `https.invoke` identifiers are not accepted aliases.
 Direct input, observation reads, and the single finish workflow are unchanged.
 Use Operator and Harness releases with the exact interface identity in
 [the contract lock](../build/contract-lock.json). Operator's
-[HTTP target guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/docs/HTTP_TARGETS.md)
+[HTTP target guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/docs/HTTP_TARGETS.md)
 describes administrator configuration and evidence assurance.
 
 ## Install and select the image
 
 1. Install Operator and configure its model provider and target according to
-   [Operator's guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/README.md).
+   [Operator's guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/README.md).
 2. Pull `ghcr.io/intrusiveai/attack_harness:v0.1.4` into the Docker daemon used by
    Operator. For an immutable deployment, use the image index digest recorded in
    the GitHub release or release catalog.
@@ -354,7 +354,7 @@ in verified runtime context.
 restore use `snapshot`; deletion uses `injection`; reads use `reference` or
 `observation`. Snapshot creation keeps optional `label` and `description`.
 See the exact shared
-[tool normalization contract](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/schemas/MODEL_TOOL_NORMALIZATION.md)
+[tool normalization contract](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/MODEL_TOOL_NORMALIZATION.md)
 for all fields, defaults, and handle categories.
 
 Artifacts, retained injections and their deletion, snapshots, restores, and
@@ -434,7 +434,7 @@ evidence may contain additional historical outcomes and must not be treated as
 a fresh attempt verdict.
 
 For the controlled native database workflow, use the matching Operator checkout
-and its [PostgreSQL guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/docs/POSTGRESQL.md#local-integration-verification).
+and its [PostgreSQL guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/docs/POSTGRESQL.md#local-integration-verification).
 It runs this Harness's production Python entrypoint over spool against real local
 Interceptor/PostgreSQL with deterministic model responses, then checks response
 and state injection, live oracle inspection, snapshot restore, accepted finish,
@@ -458,7 +458,7 @@ supported. Missing pointers and incompatible placements remain unapplied outcome
 An `applied` result establishes mutation, and `response_written` establishes bytes
 written; neither proves SDK acceptance or target tool execution. Inspect permitted
 observations for those outcomes. Black-box feedback does not reveal private
-delivery details. See [Operator's model-response injection guide](https://github.com/intrusiveai/operator_sandbox/blob/7291f56a1042e3f393f1d92d3d3c3f96d293c1f5/docs/MODEL_RESPONSE_INJECTION.md).
+delivery details. See [Operator's model-response injection guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/docs/MODEL_RESPONSE_INJECTION.md).
 
 ## Build and verify an integration
 
@@ -683,5 +683,10 @@ Each accepted form ends the whole campaign; cleanup and objective success remain
 separate. The declarations retain content-choice and conditional evidence rules,
 while runtime independently enforces ownership, inspection, permissions and size.
 Snapshot descriptions are limited to 4096 UTF-8 bytes as well as characters.
+For Amazon Ergo schema compatibility, `attempt_execute` and `artifact_publish`
+advertise at most 716,800 text characters or 955,736 base64 characters. These
+character bounds do not replace byte limits: direct input still has a 1 MiB
+decoded ceiling, and admitted input, target, artifact and assessment limits may
+be smaller. Oversized inputs are rejected, never truncated to fit.
 Tool declarations are frozen at admission; new contract versions require a new
 campaign and never rewrite existing conversation prefixes.

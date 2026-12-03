@@ -18,6 +18,30 @@ import (
 	"github.com/intrusiveai/operator_sandbox/internal/reporting"
 )
 
+// Check the effective native request, after Operator's catalog selection and
+// Harness initialization. The full workflow below still executes and finishes.
+func assertProcessToolInputBounds(t *testing.T, request map[string]any) {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, item := range request["tools"].([]any) {
+		function := item.(map[string]any)["function"].(map[string]any)
+		name := function["name"].(string)
+		if name != "artifact_publish" && name != "attempt_execute" {
+			continue
+		}
+		seen[name] = true
+		properties := function["parameters"].(map[string]any)["properties"].(map[string]any)
+		for field, maximum := range map[string]float64{"text": 716800, "base64": 955736} {
+			if got := properties[field].(map[string]any)["maxLength"]; got != maximum {
+				t.Fatalf("%s.%s maxLength = %v, want %v", name, field, got, maximum)
+			}
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("missing input tools in effective catalog: %v", seen)
+	}
+}
+
 func TestHarnessSimpleCampaignProcess(t *testing.T) {
 	if os.Getenv("OPERATOR_HARNESS_INTEGRATION") != "1" {
 		t.Skip("controlled production Harness gate")
@@ -44,6 +68,9 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 					}
 				}
 				r := newProcessRun(t, processCase{transport: transport, prompt: "default", reply: func(turn int, q map[string]any) ([]byte, error) {
+					if turn == 1 {
+						assertProcessToolInputBounds(t, q)
+					}
 					if mode == "exhausted" || mode == "corrected" && turn == 1 {
 						if turn > 5 {
 							return nil, fmt.Errorf("invalid-call limit was increased")
