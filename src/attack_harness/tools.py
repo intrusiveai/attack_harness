@@ -226,7 +226,7 @@ class Dispatcher:
                                 operation_id=self.client.operation_id("diagnostic-report"))
 
     def report_stopping(self, condition, observed=None, limit=None, budget=None, now=None,
-                        *, model_budget=None):
+                        *, model_budget=None, context_failure=None):
         previous = None  # Earlier rejections remain separate retained events, never the stopping cause.
         report = dict(previous or {
             "diagnostic": local_error(ContractError("Harness exploration stopped.",
@@ -262,6 +262,12 @@ class Dispatcher:
                                   "configured_limit": limit}
         elif "stopping" not in report:
             report["diagnostic"] = dict(report["diagnostic"], stage="exploration-stop", reason=condition)
+        if condition == 'context-limit' and context_failure is not None:
+            report['diagnostic'].update({key: context_failure[key]
+                                        for key in ('message', 'correction', 'field_path')})
+            if context_failure['observed'] is not None:
+                report['stopping'] = dict(condition='context-limit',
+                    observed_count=context_failure['observed'], configured_limit=context_failure['limit'])
         if self.client is not None:
             if budget is not None:
                 budget.charge("diagnostic", 0, now)

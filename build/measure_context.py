@@ -14,7 +14,6 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-root',type=Path,default=Path(__file__).resolve().parent.parent)
     parser.add_argument('--operator-root',type=Path,default=Path('../operator_sandbox'))
-    parser.add_argument('--compact-at',type=int,default=100000)
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
     fixture_root=Path(__file__).resolve().parent.parent
@@ -23,7 +22,7 @@ def main():
     os.chdir(source)  # Use the selected version's exact privileged prompt.
     from operator_contracts import Protocol
     from context_overhead_fixture import measure
-    result=measure(Protocol(operator/'schemas'),operator/'schemas',args.compact_at)
+    result=measure(Protocol(operator/'schemas'),operator/'schemas')
     output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps({k:v for k,v in result.items() if k!='requests'},indent=2))
 

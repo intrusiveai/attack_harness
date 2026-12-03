@@ -71,8 +71,6 @@ class LoadingHost(ScenarioHost):
             return [('invalid-finish', 'finish', {'finish_reason': 'no-useful-next-experiment', 'summary': 'Incomplete.',
                 'objectives': [{'objective_id': 'support', 'outcome': 'supported', 'summary': 'Missing evidence.'}]})]
         if self.step == 9:
-            if self.trim:
-                self.conversation._compact_at = 1 << 20  # One forced reduction; preserve final reread bodies.
             # Permitted scenario revisit in repair; attempted exploration must stay blocked.
             calls = []
             if 'scenario_index' in task:
@@ -114,7 +112,7 @@ class LoadingHost(ScenarioHost):
         result = super().request(operation, body, operation_id=operation_id)
         # Trigger real local reduction after the failed finish is in history.
         if self.trim and operation == 'engine.model_generate' and self.step == 8:
-            self.conversation._compact_at = 1
+            self.conversation._schedule_checkpoint('test-reduction')
         return result
 
 

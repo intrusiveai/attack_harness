@@ -130,7 +130,7 @@ class MeasuredHost(ScenarioHost):
         return super().request(operation,body,operation_id=operation_id)
 
 
-def measure(protocol, root, compact_at=100000):
+def measure(protocol, root):
     host=MeasuredHost(protocol)
     inputs=MeasuredInputs(protocol,root,host)
     host._bundle=inputs.bundle()
@@ -138,12 +138,12 @@ def measure(protocol, root, compact_at=100000):
     session=SimpleNamespace(inputs=inputs,client=host,admission={'limits':{'harness':limits,'campaign':{'model_tokens':1000000}},
         'remaining_limits':{'campaign_time_ms':100000,'artifact_bytes':2<<20,'model_tokens':1000000,'model_turns':30}})
     campaign=compose_campaign(protocol,session,clock=Clock())
-    c=campaign.adaptive.conversation;host.conversation=c;c._compact_at=compact_at
+    c=campaign.adaptive.conversation;host.conversation=c
     result=campaign.run()
     if result['assessment_state']!='committed' or len(host.attempt_ids)!=4:
         raise AssertionError('controlled assessment failed or target replayed')
     return dict(measurement='controlled, synthetic usage; no live provider',references=len(inputs.reference_index()),
-        compact_at_bytes=compact_at,requests=host.metrics,cumulative_input_bytes=sum(m['serialized_bytes'] for m in host.metrics),
+        context_limits=dict(c._context_limits),requests=host.metrics,cumulative_input_bytes=sum(m['serialized_bytes'] for m in host.metrics),
         model_compaction_calls=host.compactions,evidence_reads=len(host.reads),evidence_rereads=len(host.reads)-len(set(host.reads)),
         evidence_reread_required=host.did_reread,
         native_tool_schema_bytes=len(protocol.model_tools(c.codec,sorted(host.operations),inputs.context()['model']['tool_selection']['injection_surfaces'])),

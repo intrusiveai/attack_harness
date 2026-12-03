@@ -359,11 +359,13 @@ def compose_campaign(protocol,session,*,clock=lambda:int(time.monotonic()*1000))
     loop=HarnessLoop(admission["limits"]["harness"])
     codec=context["model"]["codec_id"]
     policy_raw=_canonical_value(context["model"], ORDINARY_LIMIT)
+    prompt_raw=_canonical_value(inputs.prompt_raw.decode('utf-8'), ORDINARY_LIMIT)
+    tools_raw=protocol.model_tools(codec, context['operations'],
+                                  context['model']['tool_selection']['injection_surfaces'])
     conversation=NativeConversation(protocol,policy_raw,build_task(inputs),remaining=remaining,
         model_allowance=admission['limits']['campaign']['model_tokens'],
-        fixed_context_bytes=len(inputs.prompt_raw) + len(protocol.model_tools(codec,
-            context['operations'],
-            context['model']['tool_selection']['injection_surfaces'])))
+        fixed_context_bytes=NativeConversation._provider_size(prompt_raw) +
+                            NativeConversation._provider_size(tools_raw))
     scenario_delivery=ScenarioDelivery(inputs,conversation,loop)
     artifacts=ArtifactPublisher(protocol,client)
     observations=ObservationReader(client)

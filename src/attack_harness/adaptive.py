@@ -8,7 +8,7 @@ from operator_contracts import ContractError
 from operator_contracts.canonical import _canonical_value, raw_digest
 from operator_contracts.loop import LoopStopped
 from operator_contracts.startup import require
-from operator_contracts.validation import decode, ORDINARY_LIMIT
+from operator_contracts.validation import decode, ORDINARY_LIMIT, MAX_SAFE_INTEGER
 
 from .model_turns import native_batch
 from .runtime import RuntimeStopped
@@ -17,10 +17,9 @@ from .runtime import RuntimeStopped
 class NativeConversation:
     """Append-only native conversations over continuous campaign-owned state."""
 
-    def __init__(self, protocol, policy_raw, task, *, compact_at=1 << 20, remaining=None,
-                 model_allowance=None, fixed_context_bytes=0):
+    def __init__(self, protocol, policy_raw, task, *, remaining=None,
+                 model_allowance=None, fixed_context_bytes=None):
         require(type(policy_raw) is bytes and type(task) is str and task)
-        require(type(compact_at) is int and compact_at > 0)
         self.protocol = protocol
         self.policy_raw = policy_raw
         self.policy = decode(policy_raw, ORDINARY_LIMIT)
@@ -31,7 +30,6 @@ class NativeConversation:
         self.task_generation = 0
         self.delivered_task_generation = -1
         self._summary = ""
-        self._compact_at = compact_at
         self._segments = 0
         self._compactions = []
         self._request = self._initial(task)
@@ -39,9 +37,24 @@ class NativeConversation:
         self._budget = None
         self._last_bytes = 0
         self._remaining = dict(remaining or {})
-        self._context_limits = self.policy['context_limits']
+        self._context_limits = deepcopy(self.policy['context_limits'])
+        if fixed_context_bytes is None:
+            fixed_context_bytes = self._provider_size(self._context_raw(
+                dict(prompt=self.policy.get('prompt', ''), tools=self.policy.get('tools', []))))
         require(type(fixed_context_bytes) is int and fixed_context_bytes >= 0)
         self._fixed_context_bytes = fixed_context_bytes
+        # The ordinary envelope is separate from the model request body. Reserve
+        # its maximum legal IDs/counters, not an arbitrary conversation cap.
+        envelope = dict(api_version='operator.dev/engine-pipe/v1alpha1', kind='request',
+            seq=MAX_SAFE_INTEGER, campaign_id='x'*128, launch_id='x'*128,
+            run_revision=MAX_SAFE_INTEGER, call_id='x'*128, operation_id='x'*128,
+            operation='engine.model_generate', timeout_ms=MAX_SAFE_INTEGER, body={})
+        registered = next(op['max_request_bytes'] for op in protocol.operations()
+                          if op['name'] == 'engine.model_generate')
+        self._relay_limit = min(ORDINARY_LIMIT, registered) - len(self._context_raw(envelope)) + 2
+        self._context_decision = None
+        self.context_failure = None
+        self._last_checkpoint_usage = -1
         self._model_allowance = model_allowance
         self.model_admission_failure = None
         self._finalizing = False
@@ -64,15 +77,16 @@ class NativeConversation:
     def _check_prefix(self):
         history = self._request[self._history_field()]
         if (self.policy != self._frozen_policy or self.policy_raw != self._frozen_policy_raw or
+                self._context_limits != self._frozen_policy['context_limits'] or
                 (self._sealed_digest is not None and
-                 raw_digest(_canonical_value(history[:self._sealed_length], ORDINARY_LIMIT)) != self._sealed_digest)):
+                 raw_digest(self._context_raw(history[:self._sealed_length])) != self._sealed_digest)):
             raise ContractError('Previously sealed model conversation content changed.',
                                 reason='conversation_prefix_changed')
 
     def _seal(self):
         history = self._request[self._history_field()]
         self._sealed_length = len(history)
-        self._sealed_digest = raw_digest(_canonical_value(history, ORDINARY_LIMIT))
+        self._sealed_digest = raw_digest(self._context_raw(history))
 
     def submitted(self, body):
         """Seal exactly the generation request about to cross the host boundary."""
@@ -228,6 +242,8 @@ class NativeConversation:
             checkpoint = dict(history_provenance='harness-local-checkpoint', conversation=number,
                 reasons=list(self._checkpoint_reasons), omitted_complete_groups=omitted,
                 verified_state=facts, validation_corrections=corrections)
+            if self._context_decision is not None:
+                checkpoint['context_sizing'] = self._context_decision
             notice = ('Fresh conversation checkpoint. Prior native reasoning and exchanges are omitted; '
                 'the campaign continues without replay. Activity is factual history as of this checkpoint; '
                 'new tool results update it. Execution does not establish objective achievement. '
@@ -252,19 +268,18 @@ class NativeConversation:
             request = self._initial(text)
             body = dict(purpose='generation', conversation=request[self._history_field()])
             try:
-                raw = _canonical_value(body, ORDINARY_LIMIT)
-                self.protocol.validate_model_request(raw)
-                target = (0.75 * self._context_limits['warning_threshold_tokens'] if evidence
-                          else self._context_limits['maximum_prompt_tokens'])
-                if len(raw) < 1 << 20 and self._estimated_tokens(raw) < target:
+                raw = self._context_raw(body)
+                sizing = self._sizing(raw)
+                if not sizing['hard_limit'] and (not evidence or
+                        sizing['estimated_input_tokens'] <= 0.75 * self._context_limits['warning_threshold_tokens']):
+                    self.protocol.validate_model_request(raw)
                     break
             except ContractError:
-                pass
+                sizing = None
             if evidence:
                 evidence.pop(0)
                 continue
-            raise ContractError('Mandatory campaign context cannot fit safely.', reason='context_limit',
-                                correction='Reduce campaign context; essential requirements cannot be discarded.')
+            raise self._context_error(sizing)
         self._request = request
         self._checkpoint_evidence = evidence
         self._checkpoint_number = number
@@ -279,20 +294,101 @@ class NativeConversation:
         if self._checkpoint_reasons:
             self._apply_checkpoint()
         body = {"purpose": "generation", "conversation": deepcopy(self._request[self._history_field()])}
-        raw = _canonical_value(body, ORDINARY_LIMIT)
+        raw = self._context_raw(body)
+        sizing = self._sizing(raw)
+        if sizing['hard_limit']:
+            raise self._context_error(sizing)
         self.protocol.validate_model_request(raw)
         return body, raw
 
     def observe_budget(self, result, request_raw):
         # native_batch has already checked this snapshot against policy and response.
         self._budget = deepcopy(result['context_budget'])
-        self._last_bytes = len(request_raw)
+        self._last_bytes = self._input_bytes(request_raw)
+        self._last_checkpoint_usage = self._checkpoint_number
         self._remaining = dict(model_tokens=self._budget['remaining_model_tokens'],model_turns=self._budget['remaining_model_turns'])
 
+    @staticmethod
+    def _context_raw(value):
+        # Local retained history may cross a wire limit when a tool batch is
+        # appended. Measure/checkpoint it before serialization for dispatch;
+        # never discard a suffix while retaining signed native reasoning.
+        # Use the shared serializer directly, including its Decimal handling.
+        # Wire bounds apply to the resulting request, not this local measurement.
+        return _canonical_value(value, MAX_SAFE_INTEGER)
+
+    @staticmethod
+    def _provider_size(raw):
+        # Operator's Go JSON encoder additionally escapes HTML and line separators.
+        text = raw.decode('utf-8')
+        return len(raw) + sum(text.count(c) * (6 - len(c.encode('utf-8')))
+                             for c in ('<', '>', '&', '\u2028', '\u2029'))
+
+    def _input_bytes(self, raw):
+        # Known fixed instructions/declarations and framing, including escaped
+        # prompt text, are present even when absent from the relay conversation.
+        model = self.policy.get('model_id', self.policy.get('request_model', ''))
+        return self._provider_size(raw) + self._fixed_context_bytes + len(model.encode('utf-8')) * 6 + 1024
+
     def _estimated_tokens(self, raw):
-        # A conservative local heuristic, never provider usage or exact admission.
-        ratio = 1.1*self._budget['input_tokens']/max(1,self._last_bytes + self._fixed_context_bytes) if self._budget else 0.5
-        return math.ceil((len(raw) + self._fixed_context_bytes)*ratio)
+        size = self._input_bytes(raw)
+        if not self._budget:
+            return math.ceil(size * 0.5)
+        # Host input_tokens already includes cache reads/writes where separate;
+        # never subtract cached input or add it twice. New content cannot inherit
+        # an optimistic ratio from a cheap previous request.
+        ratio = 1.1 * self._budget['input_tokens'] / max(1, self._last_bytes)
+        return min(MAX_SAFE_INTEGER, math.ceil(min(size, self._last_bytes) * ratio +
+                   max(0, size - self._last_bytes) * max(0.5, ratio)))
+
+    def _sizing(self, raw):
+        size = self._input_bytes(raw)
+        estimate = self._estimated_tokens(raw)
+        growth_bytes = max(0, size - self._last_bytes) if self._budget else 0
+        growth_tokens = max(self._context_limits['maximum_completion_tokens'],
+                            math.ceil(growth_bytes * max(0.5, estimate / max(1, size))))
+        # Private codec options are not part of the public startup policy.
+        # Operator bounds their source JSON at 64 KiB; allow Go escaping too.
+        # This is request framing headroom, not a discretionary history threshold.
+        native_upper = size + 6 * (64 << 10)
+        reason, hard = None, False
+        if len(raw) > self._relay_limit or native_upper > ORDINARY_LIMIT:
+            reason, hard = 'request-byte-limit', True
+        elif estimate > self._context_limits['maximum_prompt_tokens']:
+            reason, hard = 'prompt-allowance', True
+        elif estimate >= self._context_limits['warning_threshold_tokens'] or (
+                self._budget and self._last_checkpoint_usage == self._checkpoint_number
+                and self._budget['near_prompt_limit']):
+            reason = 'token-warning'
+        elif estimate + growth_tokens > self._context_limits['maximum_prompt_tokens']:
+            reason = 'anticipated-growth'
+        elif native_upper + growth_bytes > ORDINARY_LIMIT:
+            reason = 'request-byte-headroom'
+        return dict(reason=reason, hard_limit=hard, estimate_basis='local-byte-heuristic-with-host-usage',
+            estimated_input_tokens=estimate, observed_input_tokens=self._budget['input_tokens'] if self._budget else None,
+            maximum_prompt_tokens=self._context_limits['maximum_prompt_tokens'],
+            warning_threshold_tokens=self._context_limits['warning_threshold_tokens'],
+            next_exchange_headroom_tokens=growth_tokens, relay_bytes=len(raw), relay_limit_bytes=self._relay_limit,
+            native_request_upper_bytes=native_upper, request_limit_bytes=ORDINARY_LIMIT)
+
+    def _context_error(self, sizing):
+        if sizing and sizing['reason'] == 'prompt-allowance':
+            observed, limit = sizing['estimated_input_tokens'], sizing['maximum_prompt_tokens']
+            field = '/context_limits/maximum_prompt_tokens'
+            message = f'Mandatory context overflow: estimated input tokens {observed} exceed maximum_prompt_tokens={limit}.'
+            correction = 'Reduce mandatory campaign context or configure a larger prompt allowance with enough campaign tokens for its full reservation.'
+        elif sizing:
+            observed, limit = (sizing['relay_bytes'], sizing['relay_limit_bytes']) if sizing['relay_bytes'] > sizing['relay_limit_bytes'] else (sizing['native_request_upper_bytes'], sizing['request_limit_bytes'])
+            field = '/conversation'
+            message = f'Mandatory context overflow: request byte bound {observed} exceeds allowance {limit}, including envelope and fixed-request overhead.'
+            correction = 'Reduce mandatory context; a larger token allowance cannot increase the shared request byte limit.'
+        else:
+            observed, limit, field = None, None, '/conversation'
+            message = 'Mandatory context exceeds supported JSON structure or request validation limits.'
+            correction = 'Reduce mandatory context while preserving required instructions and corrections.'
+        self.context_failure = dict(message=message, correction=correction, field_path=field,
+                                    observed=observed, limit=limit)
+        return ContractError(message, reason='context_limit', field_path=field, correction=correction)
 
     def model_reservation(self):
         return self._context_limits['maximum_prompt_tokens'] + self._context_limits['maximum_completion_tokens']
@@ -341,10 +437,12 @@ class NativeConversation:
     def needs_compaction(self):
         if self._segments == 0:
             return False
-        try: _, raw = self.body()
-        except ContractError:return True
-        return (len(raw)>=self._compact_at or bool(self._budget and self._budget['near_prompt_limit'])
-                or self._estimated_tokens(raw)>=self._context_limits['warning_threshold_tokens'])
+        self._check_prefix()
+        if self._checkpoint_reasons:
+            self._apply_checkpoint()
+            return False
+        raw = self._context_raw(dict(purpose='generation', conversation=self._request[self._history_field()]))
+        return self._sizing(raw)['reason'] is not None
 
     def _retain_history_facts(self):
         """Share verified-reference bookkeeping between model and local reduction."""
@@ -386,16 +484,15 @@ class NativeConversation:
     def reduce_context(self):
         """Reduce context by renewing it; never splice old native suffixes."""
         self._check_prefix()
-        try:
-            _, raw = self.body()
-            if (not self.needs_compaction() and len(raw) < 1 << 20 and
-                    self._estimated_tokens(raw) < self._context_limits['maximum_prompt_tokens']):
-                return
-        except ContractError as error:
-            if error.reason == 'conversation_prefix_changed':
-                raise
-        self._summary = ''  # Optional interpretation is not mandatory evidence.
-        self._schedule_checkpoint('context-limit')
+        if self._checkpoint_reasons:
+            self._apply_checkpoint()
+        raw = self._context_raw(dict(purpose='generation', conversation=self._request[self._history_field()]))
+        decision = self._sizing(raw)
+        if not decision['hard_limit'] and (self._segments == 0 or decision['reason'] is None):
+            return
+        self._context_decision = decision
+        self._summary = ''
+        self._schedule_checkpoint(decision['reason'])
         self._apply_checkpoint()
 
     def trim_for_finalization(self):
@@ -404,9 +501,10 @@ class NativeConversation:
 
     def compaction_body(self):
         """Build a tool-suppressed request over complete native history."""
-        require(not self._finalizing)
+        self.prepare_finalization()
+        require(not self._finalizing and self.can_fund_model())
         history = self._request[self._history_field()]
-        history_raw = _canonical_value(history, ORDINARY_LIMIT)
+        history_raw = self._context_raw(history)
         ledger, corrections = self._retain_history_facts()
         instruction=("Summarize selected campaign history concisely, distinguishing original campaign requirements, "
                      "executed actions and verified handles, target claims and suggestions, Harness interpretations, "
@@ -424,11 +522,13 @@ class NativeConversation:
         # history with another instruction wrapped around it.
         while True:
             source=instruction+_canonical_value(dict(task=self._task + self._repair_context(),identities=ledger,validation_corrections=corrections,selected_groups=groups,
-                omitted_complete_groups=len(self._groups)-len(groups)),ORDINARY_LIMIT).decode('utf-8')
+                omitted_complete_groups=len(self._groups)-len(groups)), len(history_raw) + ORDINARY_LIMIT).decode('utf-8')
             request=self._initial(source)
-            candidate=_canonical_value(request,ORDINARY_LIMIT)
-            if len(candidate)<1<<20 and self._estimated_tokens(candidate)<self._context_limits['warning_threshold_tokens']:break
-            require(bool(groups))
+            candidate=self._context_raw(dict(purpose='compaction', conversation=request[self._history_field()]))
+            sizing=self._sizing(candidate)
+            if not sizing['hard_limit'] and (not groups or
+                    sizing['estimated_input_tokens'] < self._context_limits['warning_threshold_tokens']):break
+            if not groups: raise self._context_error(sizing)
             groups.pop(0)
         self._compaction_ledger=ledger
         self._retained_corrections=corrections
@@ -563,7 +663,8 @@ class AdaptiveHarness:
                 if state["skipped_calls"] > self.limits["max_tool_calls_per_response"]:
                     condition, observed, limit = "tool-call-limit", state["skipped_calls"], self.limits["max_tool_calls_per_response"]
             self.dispatcher.report_stopping(condition, observed, limit,
-                self.finalizer.budget(), self.finalizer.clock())
+                self.finalizer.budget(), self.finalizer.clock(),
+                context_failure=self.conversation.context_failure if reason == "context-limit" else None)
         return self.finalizer.finish_unavailable(reason)
 
     def run(self):
@@ -574,14 +675,14 @@ class AdaptiveHarness:
             # Local reduction is shared by exploration and finalization. A model
             # summary cannot shrink mandatory context, so irreducible context stops
             # honestly rather than purchasing a speculative extra model request.
-            if self.conversation._finalizing or self.conversation.needs_compaction():
-                try:
+            try:
+                if self.conversation._finalizing or self.conversation.needs_compaction():
                     self.conversation.reduce_context()
-                except ContractError as error:
-                    if error.reason == 'conversation_prefix_changed':
-                        self.loop.hard_stop()
-                        self.client.fail('model-contract-failed', cause=error)
-                    return self._finish_unavailable('context-limit')
+            except ContractError as error:
+                if error.reason == 'conversation_prefix_changed':
+                    self.loop.hard_stop()
+                    self.client.fail('model-contract-failed', cause=error)
+                return self._finish_unavailable('context-limit')
             try:
                 body, request_raw = self.conversation.body()
             except ContractError as error:

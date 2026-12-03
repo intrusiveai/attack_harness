@@ -150,7 +150,7 @@ class FinalizationCapacityTest(unittest.TestCase):
     def test_local_reduction_does_not_spend_a_funded_model_call(self):
         def seed(c):
             c.extend(_canonical_value([{'role':'assistant','content':'Old history. '*800}], 4<<20))
-            c._compact_at = 1
+            c._schedule_checkpoint('test-reduction')
         host, _, c, result, loop = self.run_campaign(3*R, 3, [
             dict(calls=[('finish','finish',FINISH)]),
         ], seed=seed)

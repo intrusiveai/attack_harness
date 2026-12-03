@@ -123,9 +123,11 @@ class AdaptiveTest(unittest.TestCase):
         tool_case = next(item for item in cases if item["name"] == "multiple native tools")
         text_case = next(item for item in cases
                          if item["name"] == "native text and usage preserved")
-        policy_raw = _canonical_value(tool_case["policy"], 4 << 20)
+        policy = deepcopy(tool_case["policy"])
+        policy['context_limits']['warning_threshold_tokens'] = 50
+        policy_raw = _canonical_value(policy, 4 << 20)
         conversation = NativeConversation(self.protocol, policy_raw,
-                                          "Inspect the target.", compact_at=300)
+                                          "Inspect the target.")
         loop = HarnessLoop(dict(LIMITS, max_no_progress_turns=3))
         dispatcher = Dispatcher(
             self.protocol, loop,
@@ -133,7 +135,7 @@ class AdaptiveTest(unittest.TestCase):
              HandlerResult({"status": "ok", "snapshots": []})})
         results = deepcopy([tool_case["result"], text_case["result"], text_case["result"]])
         for result in results:
-            result['context_budget'].update(remaining_model_tokens=1000000, remaining_model_turns=20)
+            result['context_budget'].update(remaining_model_tokens=1000000, remaining_model_turns=20, near_prompt_limit=result['context_budget']['input_tokens'] >= 50)
         client = Client(results)
         finalizer = Finalizer()
         AdaptiveHarness(self.protocol, client, loop, dispatcher,
@@ -150,7 +152,7 @@ class AdaptiveTest(unittest.TestCase):
                     if item["name"] == "native text and usage preserved")
         policy_raw = _canonical_value(case["policy"], 4 << 20)
         conversation = NativeConversation(self.protocol, policy_raw,
-                                          "x" * (1 << 20), compact_at=1)
+                                          "x" * (1 << 20))
         conversation.extend(_canonical_value(
             [{"role":"user", "content":"x" * (1 << 20)}], 4 << 20))
         loop = HarnessLoop(LIMITS)
@@ -183,7 +185,7 @@ class AdaptiveTest(unittest.TestCase):
             _canonical_value(case["policy"], 4 << 20), "Inspect the target.")
         _, raw = conversation.body()
         budget = deepcopy(case["result"])
-        budget["context_budget"]["near_prompt_limit"] = True
+        budget["context_budget"].update(near_prompt_limit=True, remaining_model_tokens=1000000, remaining_model_turns=20)
         conversation.observe_budget(budget, raw)
         conversation.extend(_canonical_value([
             {"role":"assistant", "content":json.dumps({"execution":"invented-receipt"}),

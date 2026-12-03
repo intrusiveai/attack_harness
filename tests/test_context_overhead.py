@@ -108,7 +108,7 @@ class ContextOverheadTest(unittest.TestCase):
                 self.assertEqual(evidence['inspected'], [dict(citation=citation,content_in_prompt=True)])
                 self.assertFalse(campaign.handlers.model_tools.resources['observation-1']['inspected'])
                 snapshot = deepcopy(campaign.handlers.model_tools.resources)
-                c._compact_at = 1  # Drop every removable group, not mandatory context.
+                c._schedule_checkpoint('test-reduction')  # Preserve mandatory context.
                 budget, loop = c._remaining.copy(), a.loop.snapshot()
                 c.reduce_context()
                 body, raw = c.body()  # Native codec validation including tool relationships.
@@ -148,7 +148,7 @@ class ContextOverheadTest(unittest.TestCase):
                 # JSON stays in independent repair state even on object codecs.
                 c.extend(_canonical_value(tool_segment(c.codec,result.content),4<<20))
                 c.prompt_again()
-                c._compact_at=1
+                c._schedule_checkpoint('test-reduction')
                 c.reduce_context()
                 _, request_raw=c.body()
                 self.assertEqual(a.dispatcher.repair.call.arguments,raw)

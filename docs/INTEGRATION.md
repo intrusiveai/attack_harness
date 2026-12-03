@@ -622,7 +622,21 @@ repair start fresh conversations without old native reasoning or continuation ID
 Checkpoints wait for the complete current tool batch; they do not replay operations,
 reset counters, change accounting, or imply a scenario completed successfully.
 
-At the context warning threshold, the same checkpoint path renews the conversation.
+Context sizing uses the frozen startup model policy: `maximum_prompt_tokens`,
+`maximum_completion_tokens`, and `warning_threshold_tokens`. These are configured
+allowances, not verified physical model capacities. There is no independent 1 MiB
+conversation cutoff. Larger prompt allowances retain more history when the campaign
+budget and request limits permit it. Estimates include the complete conversation,
+escaped system instructions, selected native tool declarations, and request framing.
+The initial byte heuristic is calibrated using Operator's previous input-token
+count, including cached input once; newly added content retains a conservative
+estimate. Historical usage never proves that the next request fits.
+
+The warning threshold, anticipated next-exchange growth, or request-byte pressure
+triggers the same checkpoint path. Growth headroom covers at least the completion
+allowance and expands with the latest exchange. Checkpoints record the triggering
+reason, configured allowances, estimates, historical usage, and byte bounds in the
+retained model-request evidence. Normal reduction is not token exhaustion.
 It may carry up to four complete recent verified evidence/reference envelopes,
 within an 8 KiB combined limit, as attributed task data. These optional pages are
 removed oldest-first if needed for headroom. A page is never truncated while
@@ -632,7 +646,25 @@ included. Current tool results supply subsequent progress. Target prose never
 supplies handles or permissions. Full request/response records and original evidence
 are not rewritten. Estimates do not lower reservations; Operator remains the
 request-validation and accounting authority. Irreducible mandatory context produces
-an honest context-limit termination.
+an honest context-limit termination identifying the estimated token or byte
+allowance and a correction; it uses the bounded unavailable-finish path.
+
+The shared ordinary request and native provider request still have 4 MiB byte
+limits. Harness subtracts ordinary envelope overhead and conservatively allows
+native JSON escaping, framing, and Operator's bounded private codec options
+(up to 64 KiB before escaping, not exposed by startup policy). These byte bounds
+can constrain usable context before the token allowance does. The separate 768 KiB
+task-composition limit also remains unchanged. Raising these limits or exposing
+additional private framing information requires coordinated Operator work; this
+Harness change does not alter the shared contract.
+
+Every model request still requires the full reservation
+`maximum_prompt_tokens + maximum_completion_tokens`. Exploration requires three
+such reservations and three calls remaining to protect assessment and correction
+capacity. Increasing the prompt allowance without enough campaign tokens can
+therefore end exploration sooner or prevent any model request. In that case the
+structured budget diagnostic reports the remaining allowance and full reservation;
+context estimates never reduce the reservation.
 
 During repair, the new checkpoint includes the exact rejected submission (including
 duplicate JSON keys) and its correction. Later rejections are appended as native

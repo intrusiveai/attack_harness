@@ -1,0 +1,72 @@
+# Profile-driven context sizing
+
+Harness MUST size conversation retention from the frozen startup model policy's
+`maximum_prompt_tokens`, `maximum_completion_tokens`, and
+`warning_threshold_tokens`. These are administrator allowances, not independently
+verified model capacities. No model lookup, provider default, additional sizing
+configuration, or shared-contract change is required.
+
+## One sizing policy
+
+`NativeConversation` MUST use one sizing calculation for ordinary requests,
+checkpoint construction, local reduction, and optional model-summary requests.
+`compose_campaign` MUST supply the serialized system prompt and selected native
+tool declarations, including their JSON escaping, as fixed request overhead.
+
+- Estimates MUST include the conversation and fixed instructions/declarations.
+  They MUST remain labeled estimates, distinct from historical host usage.
+- Usage calibration MUST count Operator's total input tokens once, including
+  cache reads/writes already included by the native codec. New content MUST NOT
+  inherit a cheaper-than-initial byte estimate from a previous small request.
+- A warning threshold or anticipated growth MUST trigger renewal before the hard
+  prompt allowance is exceeded. Growth headroom MUST cover at least the completion
+  allowance and expand to account for the latest exchange's growth.
+- Historical warning flags MUST NOT independently trigger another checkpoint
+  after the warned conversation has already been renewed.
+- No independent 1 MiB conversation threshold may remain. The ordinary-envelope
+  and native provider request limits MUST remain enforced. Sizing MUST reserve
+  envelope identifiers/counters, fixed native framing, JSON escaping, and bounded
+  private codec options unavailable in the startup policy.
+- Byte upper bounds MUST be distinguished from token estimates and actual
+  serialized relay bytes. Local history may temporarily exceed a wire bound after
+  a complete tool batch; it MUST be checkpointed before another request is sent.
+- Mandatory context MAY exceed the discretionary warning threshold when further
+  reduction would lose requirements. It MUST NOT exceed the hard admission bounds.
+
+Operator currently bounds ordinary and native requests at 4 MiB and private codec
+options at 64 KiB before encoding. The local native-byte upper bound allows up to
+sixfold escaping of those unknown options. This is conservative request overhead,
+not a replacement conversation cutoff. The separate 768 KiB task-composition
+limit remains unchanged. Raising shared wire limits requires coordinated Operator
+work; a more precise private-options size would require additional host data.
+
+## Continuity, budgets, and diagnostics
+
+Renewal MUST use the existing fresh-conversation checkpoint, retaining mandatory
+campaign/scenario state, exact unresolved corrections, verified identities, and
+evidence provenance. Whole optional evidence pages MAY be dropped for headroom.
+Existing provider prefixes MUST remain immutable. No completed operation may be
+replayed and omitted evidence MUST remain available for rereading.
+
+Reservations MUST remain maximum prompt plus completion, never the local estimate.
+Exploration and optional model summaries MUST preserve two further full reservations
+and model calls. Protected finalization, repair restrictions, and bounded unavailable
+finish MUST remain unchanged. An increased prompt allowance with insufficient
+campaign tokens MUST produce the existing accurate budget diagnostic.
+
+Checkpoint request evidence MUST identify the sizing reason, configured limits,
+estimates, historical input usage, and byte bounds. Normal renewal MUST NOT emit a
+terminal diagnostic or be classified as token exhaustion. Irreducible context MUST
+report `context_limit`, the limiting field/allowance, and an applicable correction
+through the existing diagnostic mechanism before unavailable finish. No contract
+extension is needed for these messages and existing stopping counts.
+
+## Verification
+
+Controlled tests MUST cover identical history under small/large allowances,
+retention above 1 MiB, hard wire limits and fixed overhead, usage and growth
+warnings, cached accounting, immutable policy, and full reservation behavior.
+Existing correction, checkpoint, scenario, and finalization tests MUST continue
+to pass across all supported native codecs. Operator/Harness process tests MUST
+exercise both transports, profile-sensitive renewal, target execution, observation
+inspection, and accepted finish without a live provider or release publication.
