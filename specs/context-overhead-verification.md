@@ -1,5 +1,9 @@
 # Recurring context measurements
 
+Historical measurements of the 0.7.1 implementation. Current context sizing follows
+[profile-driven-context-sizing.md](profile-driven-context-sizing.md); the byte
+thresholds below describe the measured historical revisions, not current policy.
+
 Baseline: Harness `52f0678`. Changed source: implementation of
 [context-overhead.md](context-overhead.md) on `fix/assessment-repair`.
 Shared contract: 0.7.1, unchanged. Measurements are **controlled serialization and
@@ -79,25 +83,21 @@ Actual provider-reported usage is unavailable (`null` in the measurement file).
 These estimates do not justify lowering reservations, changing budgets, or claiming
 live-model reliability or tokenizer-measured savings.
 
-## Reproduce
+## Run the current controlled workload
 
-From the Harness repository, use an empty baseline directory:
+The historical numbers above require their historical source, fixture, and contract
+revisions. The current runner instead records the configured context limits and
+uses profile-driven renewal; it no longer accepts `--compact-at`.
 
 ```sh
-mkdir /tmp/harness-context-baseline-52f0678
-git archive 52f0678 | tar -x -C /tmp/harness-context-baseline-52f0678
 ../operator_sandbox/.venv/bin/python build/measure_context.py \
-  --source-root /tmp/harness-context-baseline-52f0678 \
-  --operator-root ../operator_sandbox --compact-at 100000 \
-  --output /tmp/context-before.json
-../operator_sandbox/.venv/bin/python build/measure_context.py \
-  --operator-root ../operator_sandbox --compact-at 100000 \
-  --output /tmp/context-after.json
+  --operator-root ../operator_sandbox \
+  --output /tmp/context-current.json
 ```
 
-Repeat both commands with `--compact-at 1048576` for the no-reduction case. The
-script uses the selected source/prompt with the same current controlled fixture
-and shared contract implementation. It performs no network/provider calls.
+The script performs no network/provider calls. Compare source revisions only when
+they support the same fixture and contract; current measurements are not a
+reproduction of the historical table.
 
 ## Regression scope
 

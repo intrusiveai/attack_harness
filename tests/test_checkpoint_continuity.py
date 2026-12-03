@@ -275,8 +275,8 @@ class HandoffHost(ContinuityHost):
                     correction='Continue permitted work; do not retry immediately.')
             return reply
         result = super().request(operation, body, operation_id=operation_id)
-        if self.force_checkpoint and operation == 'engine.model_generate':
-            self.conversation._compact_at = 1 if len(self.model_requests)==5 else 1 << 20
+        if self.force_checkpoint and operation == 'engine.model_generate' and len(self.model_requests)==5:
+            self.conversation._schedule_checkpoint('test-reduction')
         return result
 
 

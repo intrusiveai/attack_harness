@@ -24,7 +24,7 @@ state remains continuous; only the model's working conversation is renewed.
 ## Checkpoint boundaries
 
 - Initial context, scenario activation/switch/revisit, the existing context
-  warning/size threshold and entry into protected finalization or assessment
+  profile-driven warning/growth or request-byte threshold and entry into protected finalization or assessment
   repair MUST use deterministic checkpoints. A checkpoint MUST start a fresh
   native conversation, with no old native thinking, assistant/tool-call groups,
   provider continuation IDs or orphaned tool results. Original audit exchanges

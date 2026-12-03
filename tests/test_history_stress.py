@@ -22,7 +22,7 @@ class HistoryStressTest(unittest.TestCase):
                 case = next(c for c in cases if c["mode"] == "context" and c["valid"])
                 policy = _canonical_value(case["policy"], 4 << 20)
                 conversation = NativeConversation(protocol, policy,
-                    "Required objective and immutable reference handles.", compact_at=512 << 10)
+                    "Required objective and immutable reference handles.")
                 conversation.body()
                 for generation in range(1, 4):
                     for index in range(200):
@@ -35,7 +35,10 @@ class HistoryStressTest(unittest.TestCase):
                             segment = [{"role":"user", "content":text}]
                         conversation.extend(_canonical_value(segment, 4 << 20))
                     self.assertTrue(conversation.needs_compaction())
-                    _, before = conversation.body()
+                    # Oversized retained history is measurable locally, but is
+                    # no longer eligible for generation before reduction.
+                    before = conversation._context_raw(dict(purpose='generation',
+                        conversation=conversation._request[conversation._history_field()]))
                     self.assertGreater(len(before), 512 << 10)
                     body, raw, digest, omitted = conversation.compaction_body()
                     self.assertEqual(omitted, 200)
