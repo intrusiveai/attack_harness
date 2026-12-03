@@ -80,7 +80,18 @@ def main():
         origin_source = origin.read_text()
         if origin_source.count('observed["observation"]') != 1:
             raise SystemExit('Operator origin fixture changed; review inspected citation selection')
-        origin_copy.write_text(origin_source.replace('observed["observation"]', 'observed["citation"]'))
+        origin_source = origin_source.replace('observed["observation"]', 'observed["citation"]')
+        # Large origin-test inputs legitimately trigger fresh conversations.
+        # Read the model-visible checkpoint when its old tool exchange is absent;
+        # keep the upstream execution, cleanup, origin, and export assertions.
+        for call in ('modelToolResult(q, "invalid-origin")', 'modelToolResult(q, "invoke")'):
+            if origin_source.count(call) != 1:
+                raise SystemExit('Operator origin fixture changed; review checkpoint result selection')
+            origin_source = origin_source.replace(call, call.replace('modelToolResult', 'modelOriginCheckpointResult'))
+        if origin_source.count('r.finish(t)') != 1:
+            raise SystemExit('Operator origin fixture changed; review checkpoint coverage')
+        origin_copy.write_text(origin_source.replace('r.finish(t)',
+            'r.finish(t)\n\t\t\t\tassertOriginCheckpoints(t, r.provider.requests, mode)'))
         campaign = operator / "internal/preparation/python_campaign_test.go"
         campaign_copy = Path(directory) / campaign.name
         source = campaign.read_text()
@@ -159,6 +170,8 @@ def main():
                 str(root / "build/operator_evidence_budget_test.go"),
             str(campaign): str(campaign_copy),
             str(origin): str(origin_copy),
+            str(operator / "internal/preparation/harness_origin_checkpoint_test.go"):
+                str(root / "build/operator_origin_checkpoint_test.go"),
             str(operator / "internal/preparation/python_context_test.go"):
                 str(root / "build/operator_context_test.go"),
             str(operator / "internal/preparation/python_history_test.go"):
