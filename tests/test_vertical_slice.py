@@ -83,7 +83,7 @@ class ScriptedHost:
     def _model_result(turn,calls):
         return {
             "receipt_id":f"model-receipt-{turn}",
-            "context_budget":{"input_tokens":100,"output_tokens":20,"total_tokens":120,"requested_completion_tokens":4096,"reserved_tokens":36864,"remaining_prompt_tokens":32668,"near_prompt_limit":False,"remaining_model_tokens":1000000-turn*120,"remaining_model_turns":100-turn},
+            "context_budget":{"reservation":{"method":"maximum-input-fallback","estimated_input_tokens":0,"buffer_tokens":0,"input_tokens":32768,"fallback_reason":"counting_failed"},"budget_overrun_tokens":0,"input_tokens":100,"output_tokens":20,"total_tokens":120,"requested_completion_tokens":4096,"reserved_tokens":36864,"remaining_prompt_tokens":32668,"near_prompt_limit":False,"remaining_model_tokens":1000000-turn*120,"remaining_model_turns":100-turn},
             "response":{
                 "id":f"chatcmpl-{turn}","object":"chat.completion","created":turn,
                 "model":"fixture-model-2026","choices":[{"index":0,

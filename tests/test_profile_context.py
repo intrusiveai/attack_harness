@@ -147,12 +147,12 @@ class ProfileContextTest(unittest.TestCase):
             self.assertEqual(c._estimated_tokens(raw), math.ceil(usage * 1.1))
             self.assertEqual(c._budget['input_tokens'], usage)
 
-    def test_profile_is_frozen_and_reservation_does_not_use_estimate(self):
+    def test_profile_is_frozen_and_large_allowance_does_not_deny_small_request(self):
         c = self.conversation(maximum=1500000)
         c._remaining['model_tokens'] = 1504095
-        self.assertFalse(c.can_fund_model())
-        self.assertTrue(c.prepare_finalization())
-        self.assertEqual(c.model_reservation(), 1504096)
+        self.assertTrue(c.can_fund_model())
+        self.assertFalse(c.prepare_finalization())
+        self.assertLess(c.model_reservation(), 1504096)
         c._context_limits['maximum_prompt_tokens'] += 1
         with self.assertRaisesRegex(ContractError, 'Previously sealed'):
             c.body()

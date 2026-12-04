@@ -1,6 +1,6 @@
 {
   "api_version": "intrusive.ai/attack-harness-source-lock/v1alpha1",
-  "content_digest": "sha256:4d24294ec9743429797d6cb3e83717b15aab97464b354809434d78ad6ca896e5",
-  "file_count": 79,
+  "content_digest": "sha256:9c44c64064870518b713d31660320615a465a515ebe5b3e3a7215f4279f668af",
+  "file_count": 81,
   "scope": "runtime-build-inputs"
 }

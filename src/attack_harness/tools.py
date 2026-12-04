@@ -226,7 +226,7 @@ class Dispatcher:
                                 operation_id=self.client.operation_id("diagnostic-report"))
 
     def report_stopping(self, condition, observed=None, limit=None, budget=None, now=None,
-                        *, model_budget=None, context_failure=None):
+                        *, model_budget=None, model_facts=None, context_failure=None):
         previous = None  # Earlier rejections remain separate retained events, never the stopping cause.
         report = dict(previous or {
             "diagnostic": local_error(ContractError("Harness exploration stopped.",
@@ -238,6 +238,16 @@ class Dispatcher:
                 'message': 'Cannot reserve another model request.',
                 'execution_occurred': 'no', 'resubmission_safe': False,
             }, 'stopping': {'condition': 'budget-limit', 'budget': dict(model_budget)}}
+            if model_facts is not None:
+                report['diagnostic']['facts'] = deepcopy(model_facts)
+        elif model_facts is not None:
+            report = {'diagnostic': {
+                'source': 'harness-local', 'stage': 'termination',
+                'reason': 'model_token_budget_exhausted',
+                'message': 'Validated model usage exhausted the campaign token allowance. No further model request was made.',
+                'execution_occurred': 'no', 'resubmission_safe': False,
+                'facts': deepcopy(model_facts),
+            }}
         elif condition in ('no-progress-limit', 'invalid-call-limit'):
             report = {'diagnostic': {
                 'source':'harness-local','stage':'termination','reason':condition.replace('-', '_'),

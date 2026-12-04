@@ -12,7 +12,35 @@ the adaptive Harness loop uses deterministic local checkpoints instead.
 Startup supplies the conversation format (`codec_id`), informational model name,
 logical tool availability and context allowances. The response carries a receipt,
 opaque provider response JSON and authoritative host usage/budget information.
-Harness uses host accounting for compaction and finalization reservations.
+Operator estimates a buffered reservation from the complete assembled native request
+with its shared generic tokenizer, then adds the configured maximum completion.
+The estimate is not exact upstream tokenization. The returned `context_budget`
+retains `reservation` (method, estimate, buffer, reserved input, optional fallback),
+`reserved_tokens`, actual usage, zero-clamped remaining tokens, and
+`budget_overrun_tokens`. Counting fallback reserves the prompt ceiling; zero
+estimate/buffer means unavailable counting, not free input.
+
+Harness's byte/usage estimate plans context reduction and best-effort assessment
+capacity. It does not deny a request merely because remaining tokens fall below
+maximum prompt plus completion, nor assume a previous reservation fits new content.
+Only known exhaustion, call limits, or an authoritative admission denial prevent
+further generation locally. Operator remains the admission and accounting owner.
+
+A pre-dispatch `LIMIT_EXCEEDED` with `model_reservation_unavailable`, effect `none`,
+and disposition `gap-and-continue` enters bounded unavailable finalization. Harness
+retains the host's allowance, consumption, remaining tokens, required reservation,
+and estimator facts separately from earlier tool errors. It does not retry the
+unchanged request or a smaller one after this denial.
+
+Validated usage may exceed an estimated reservation while staying within the
+configured prompt/output limits. Such a response remains usable. If it exhausts
+campaign tokens, Harness accepts a valid finish already returned by the model but
+blocks new exploration and makes no further model call. Otherwise it submits an
+honest unavailable finish. `model_token_budget_exhausted` reports actual accounting
+and overrun without inventing a next-request reservation. Cached input counts as
+context and token consumption; unknown usage stays uncertain and cannot authorize
+more work. The existing transport, receipt correlation and completion handshake
+are unchanged.
 
 The native adapters interpret only completion and tool-call fields they need.
 Additional provider metadata does not require a contract change. Native assistant

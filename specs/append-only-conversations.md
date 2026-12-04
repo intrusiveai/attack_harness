@@ -66,8 +66,9 @@ state remains continuous; only the model's working conversation is renewed.
   results advance that history; executing an operation MUST NOT imply satisfying
   a scenario or objective. Caller rationales remain stated intent.
 - Local checkpoint construction MUST NOT invoke a model, change token accounting
-  or lower reservations. Exploration/model summaries MUST NOT consume the existing
-  two-request finalization reserve. Automatic model summarization is out of scope;
+  or override host reservations. Exploration/model summaries MUST preserve the
+  best-effort two-request planning allowance defined in
+  [estimated-model-reservations.md](estimated-model-reservations.md). Automatic model summarization is out of scope;
   any explicitly supplied summary remains subordinate, attributed interpretation.
 - Mandatory context that cannot fit MUST yield the existing context-limit and
   bounded unavailable-finish path. Budgets, invalid/no-progress limits, deadlines

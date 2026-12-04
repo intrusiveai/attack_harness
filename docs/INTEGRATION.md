@@ -1,4 +1,4 @@
-# Integrating Attack Harness v0.1.4
+# Integrating Attack Harness v0.1.6
 
 Attack Harness runs as an Operator-managed container guest. Operator owns model
 and target access, campaign admission, execution, evidence retention, and cleanup.
@@ -37,12 +37,12 @@ admission still checks the exact embedded package identity.
 
 Operator's immutable source defines the integration interface:
 
-- [Shared protocol and startup](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/SHARED_CONTRACT.md)
-- [Attempt execution and permitted feedback](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/FEEDBACK_CONTRACT.md)
-- [Objectives and scenarios](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/SCENARIO_BUNDLE_CONTRACT.md)
-- [Embedded image compatibility](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/ENGINE_RELEASE_CONTRACT.md)
-- [Schemas, semantic rules, and fixtures](https://github.com/intrusiveai/operator_sandbox/tree/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas)
-- [Shared Python validators and provider projections](https://github.com/intrusiveai/operator_sandbox/tree/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/contracts/python)
+- [Shared protocol and startup](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/schemas/SHARED_CONTRACT.md)
+- [Attempt execution and permitted feedback](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/schemas/FEEDBACK_CONTRACT.md)
+- [Objectives and scenarios](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/schemas/SCENARIO_BUNDLE_CONTRACT.md)
+- [Embedded image compatibility](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/schemas/ENGINE_RELEASE_CONTRACT.md)
+- [Schemas, semantic rules, and fixtures](https://github.com/intrusiveai/operator_sandbox/tree/a01532beff705d9f33d041ad82e7d218ce0712b7/schemas)
+- [Shared Python validators and provider projections](https://github.com/intrusiveai/operator_sandbox/tree/a01532beff705d9f33d041ad82e7d218ce0712b7/contracts/python)
 
 These sources and the checked-in locks govern field names, validation, defaults,
 and limits. Do not substitute a floating branch, recreate a local schema, or
@@ -60,13 +60,13 @@ The former `https/v1` and `https.invoke` identifiers are not accepted aliases.
 Direct input, observation reads, and the single finish workflow are unchanged.
 Use Operator and Harness releases with the exact interface identity in
 [the contract lock](../build/contract-lock.json). Operator's
-[HTTP target guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/docs/HTTP_TARGETS.md)
+[HTTP target guide](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/docs/HTTP_TARGETS.md)
 describes administrator configuration and evidence assurance.
 
 ## Install and select the image
 
 1. Install Operator and configure its model provider and target according to
-   [Operator's guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/README.md).
+   [Operator's guide](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/README.md).
 2. Pull `ghcr.io/intrusiveai/attack_harness:v0.1.4` into the Docker daemon used by
    Operator. For an immutable deployment, use the image index digest recorded in
    the GitHub release or release catalog.
@@ -354,7 +354,7 @@ in verified runtime context.
 restore use `snapshot`; deletion uses `injection`; reads use `reference` or
 `observation`. Snapshot creation keeps optional `label` and `description`.
 See the exact shared
-[tool normalization contract](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/schemas/MODEL_TOOL_NORMALIZATION.md)
+[tool normalization contract](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/schemas/MODEL_TOOL_NORMALIZATION.md)
 for all fields, defaults, and handle categories.
 
 Artifacts, retained injections and their deletion, snapshots, restores, and
@@ -434,7 +434,7 @@ evidence may contain additional historical outcomes and must not be treated as
 a fresh attempt verdict.
 
 For the controlled native database workflow, use the matching Operator checkout
-and its [PostgreSQL guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/docs/POSTGRESQL.md#local-integration-verification).
+and its [PostgreSQL guide](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/docs/POSTGRESQL.md#local-integration-verification).
 It runs this Harness's production Python entrypoint over spool against real local
 Interceptor/PostgreSQL with deterministic model responses, then checks response
 and state injection, live oracle inspection, snapshot restore, accepted finish,
@@ -458,7 +458,7 @@ supported. Missing pointers and incompatible placements remain unapplied outcome
 An `applied` result establishes mutation, and `response_written` establishes bytes
 written; neither proves SDK acceptance or target tool execution. Inspect permitted
 observations for those outcomes. Black-box feedback does not reveal private
-delivery details. See [Operator's model-response injection guide](https://github.com/intrusiveai/operator_sandbox/blob/5e7a1a965f6eff67d4a046d6f2cd8154e51749e5/docs/MODEL_RESPONSE_INJECTION.md).
+delivery details. See [Operator's model-response injection guide](https://github.com/intrusiveai/operator_sandbox/blob/a01532beff705d9f33d041ad82e7d218ce0712b7/docs/MODEL_RESPONSE_INJECTION.md).
 
 ## Build and verify an integration
 
@@ -559,15 +559,13 @@ Malformed entries and wrong categories receive shared field paths and correction
 correcting a finish does not re-execute target operations. Finish acceptance closes
 execution and requires exit; Operator confirms cleanup afterward.
 
-Harness protects capacity for an assessment request and one correction opportunity
-from exploration and model-based compaction. For the current profile, let
-`R = maximum_prompt_tokens + maximum_completion_tokens`. Before the first and every
-subsequent exploration or compaction request, remaining tokens must be at least
-`3 × R` and at least three model calls must remain. Equality permits the request;
-below either boundary, Harness permanently enters protected finalization. With
-`R = 36,864`, the protected token allowance is `73,728`. This is admission policy,
-not another charge against Operator's accounting; both host allowances and local
-model-call limits remain in force. The adaptive loop does not purchase model-generated summaries.
+Harness plans best-effort capacity for an assessment and one correction using the
+current complete-request byte/usage estimate plus the configured completion
+allowance. When fewer than three such planning costs or three calls remain,
+it permanently enters restricted finalization. Planning does not charge tokens
+or guarantee affordability; Operator estimates and admits each assembled request.
+A large configured prompt ceiling alone no longer prevents a small request.
+The adaptive loop uses local checkpoints rather than purchasing model summaries.
 
 Protected finalization uses the same dispatch restriction as assessment repair:
 only completion tools, retained observation/reference reads, scenario selection,
@@ -658,13 +656,19 @@ task-composition limit also remains unchanged. Raising these limits or exposing
 additional private framing information requires coordinated Operator work; this
 Harness change does not alter the shared contract.
 
-Every model request still requires the full reservation
-`maximum_prompt_tokens + maximum_completion_tokens`. Exploration requires three
-such reservations and three calls remaining to protect assessment and correction
-capacity. Increasing the prompt allowance without enough campaign tokens can
-therefore end exploration sooner or prevent any model request. In that case the
-structured budget diagnostic reports the remaining allowance and full reservation;
-context estimates never reduce the reservation.
+Operator's contract 0.14.0 reserves buffered estimated input plus requested output
+for each complete native request. The configured prompt ceiling remains a hard
+usage limit and the fallback reservation when counting fails. Harness consumes the
+returned estimator details, actual usage and budget-overrun fields; it adds no
+second tokenizer. Usage above an estimate is accepted when the actual prompt/output
+limits are respected. Remaining tokens clamp to zero on exhaustion.
+
+Host admission denial retains the exact numeric budget and estimator facts and
+ends further generation, including retries with a smaller request. Actual exhaustion
+is reported separately from a denied reservation and from context pressure.
+A finish already present in the last valid response can still be accepted; otherwise
+Harness uses bounded unavailable finalization. Prior recoverable errors stay separate
+history. See [model accounting](MODEL_RELAY.md) for fields and dispositions.
 
 During repair, the new checkpoint includes the exact rejected submission (including
 duplicate JSON keys) and its correction. Later rejections are appended as native
@@ -675,24 +679,25 @@ requirements and observations from earlier scenarios; it need not reload every
 scenario or observation. An ordinary accepted finish is not delayed for another
 assessment request. Finish acceptance and confirmed cleanup remain distinct.
 
-This guarantees that exploration and compaction cannot consume the protected
-allocation. It does not guarantee two valid finish submissions or assessment
-acceptance: necessary reads, prose-only replies, invalid calls, deadlines, and
-other failures can still prevent completion. An initially underfunded campaign
-skips exploration and uses its actual remaining allowance for an honest assessment.
-If no request can be funded, the bounded model-free unavailable finish remains
-unsuccessful even when Harness exits zero.
+Finalization capacity is best effort under estimated admission, not a guaranteed
+two-request token allocation. Necessary reads, changing request sizes, corrected
+assessments, deadlines, and underestimation can still prevent acceptance. Restricted
+finalization may use any host-admitted request without leaving another reserve.
+If no generation remains possible, model-free unavailable finish stays unsuccessful
+even when Harness exits zero.
 
 The matching Operator diagnostics retain `finalization_capacity_protected` as an
 informational transition, separately from `model_call_limit`, `context_limit`, and
-`finish_repair_unresolved`. Actual token exhaustion retains the structured
-`model_reservation_unavailable` allowance, consumption, remaining tokens and
+`finish_repair_unresolved`. Host admission denial retains the structured
+`model_reservation_unavailable` allowance, consumption, remaining tokens,
+request-specific reservation and estimator facts. Actual exhaustion instead uses
+`model_token_budget_exhausted`, including any overrun without inventing a future
 reservation. Earlier recoverable tool errors remain separate history. No assessment
 is invented and no target action is replayed.
 
 The controlled process suite covers partial-read continuation, rejected unread
 citations, corrected finish without replay, and both 524288-token budget cases
-(493460 consumed / 30828 remaining; 502198 / 22090; reservation 36864). It checks
+(493460 consumed / 30828 remaining; 502198 / 22090; request-specific host reservations). It checks
 Operator inspection, reports and exported events, accepted assessment, exit zero
 and confirmed cleanup. These tests exercise production Harness processes with
 controlled model responses; they are not live-cloud qualification.

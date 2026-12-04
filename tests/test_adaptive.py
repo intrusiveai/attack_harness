@@ -280,6 +280,9 @@ class AdaptiveTest(unittest.TestCase):
                 remaining = 524288 - consumed
                 conversation = NativeConversation(self.protocol, _canonical_value(policy, 4 << 20), 'Task.',
                     remaining=dict(model_tokens=remaining, model_turns=20), model_allowance=524288)
+                self.assertTrue(conversation.can_fund_model())
+                from reservation_fixture import model_denial
+                self.assertTrue(conversation.model_denied(model_denial(remaining)))
                 self.assertFalse(conversation.can_fund_model())
                 host = SimpleHost(self.protocol, 'direct')
                 dispatcher = Dispatcher(self.protocol, HarnessLoop(LIMITS), {}, client=host)
@@ -299,6 +302,7 @@ class AdaptiveTest(unittest.TestCase):
     def test_early_finish_uses_current_reservation_and_survives_task_replacement(self):
         case = next(c for c in self.cases('model-codec.json') if c['mode'] == 'context' and c['valid'])
         conversation = NativeConversation(self.protocol, _canonical_value(case['policy'], 4 << 20), 'Task.')
+        conversation.body()  # Plan against the complete initial checkpoint.
         reservation = conversation.model_reservation()
         conversation._remaining = dict(model_tokens=3 * reservation + 1, model_turns=20)
         conversation.prepare_finalization()
@@ -312,7 +316,7 @@ class AdaptiveTest(unittest.TestCase):
         conversation.replace_task('Updated complete task.')
         self.assertIn('Harness budget notice', str(conversation.body()))
         conversation._remaining['model_tokens'] = reservation - 1
-        self.assertFalse(conversation.can_fund_model())
+        self.assertTrue(conversation.can_fund_model())  # Planning cannot deny an otherwise affordable request.
 
 
 if __name__ == "__main__":

@@ -48,11 +48,13 @@ evidence provenance. Whole optional evidence pages MAY be dropped for headroom.
 Existing provider prefixes MUST remain immutable. No completed operation may be
 replayed and omitted evidence MUST remain available for rereading.
 
-Reservations MUST remain maximum prompt plus completion, never the local estimate.
-Exploration and optional model summaries MUST preserve two further full reservations
-and model calls. Protected finalization, repair restrictions, and bounded unavailable
-finish MUST remain unchanged. An increased prompt allowance with insufficient
-campaign tokens MUST produce the existing accurate budget diagnostic.
+Contract 0.14.0 supersedes the earlier maximum-sized reservation rule. Operator
+MUST own admission using its buffered estimate over the assembled request plus
+completion allowance. Harness MUST use its existing local estimate only for
+best-effort planning of assessment and one correction. A request MUST NOT be denied
+locally just because it cannot fund the profile maximum or a previous reservation.
+Known exhaustion and host admission denial MUST end generation. The detailed
+requirements are in [estimated-model-reservations.md](estimated-model-reservations.md).
 
 Checkpoint request evidence MUST identify the sizing reason, configured limits,
 estimates, historical input usage, and byte bounds. Normal renewal MUST NOT emit a
@@ -65,7 +67,7 @@ extension is needed for these messages and existing stopping counts.
 
 Controlled tests MUST cover identical history under small/large allowances,
 retention above 1 MiB, hard wire limits and fixed overhead, usage and growth
-warnings, cached accounting, immutable policy, and full reservation behavior.
+warnings, cached accounting, immutable policy, and host-owned reservation behavior.
 Existing correction, checkpoint, scenario, and finalization tests MUST continue
 to pass across all supported native codecs. Operator/Harness process tests MUST
 exercise both transports, profile-sensitive renewal, target execution, observation
