@@ -201,7 +201,7 @@ func TestHarnessModelBudgetProcess(t *testing.T) {
 				settings: func(c *preparation.LaunchConfig) {
 					s := c.Model.Settings()
 					s.MaximumPromptTokens = 20480
-					s.MaximumCompletionTokens = 16384
+					s.MaximumCompletionTokens = 32768
 					var e error
 					c.Model, e = modelprovider.Parse(encode(s))
 					if e != nil {
@@ -276,10 +276,10 @@ func TestHarnessModelBudgetProcess(t *testing.T) {
 				t.Fatal("missing or contaminated terminal diagnostic", terminal)
 			}
 			b := terminal.Budget
-			if b.TotalAllowance != 524288 || b.Consumed != int64(consumed) || b.Remaining != int64(524288-consumed) || b.NextRequestReservation != 36864 {
+			if b.TotalAllowance != 524288 || b.Consumed != int64(consumed) || b.Remaining != int64(524288-consumed) || (b.NextRequestReservation <= b.Remaining || b.NextRequestReservation > 53248) {
 				t.Fatal("wrong model accounting", b)
 			}
-			facts := []string{fmt.Sprint(consumed), fmt.Sprint(524288 - consumed), "524288", "36864"}
+			facts := []string{fmt.Sprint(consumed), fmt.Sprint(524288 - consumed), "524288", fmt.Sprint(b.NextRequestReservation)}
 			destination := filepath.Join(t.TempDir(), "export")
 			for _, verb := range []string{"inspect", "export"} {
 				args := []string{verb, "--state-root", r.root, "--campaign", "campaign-1"}
@@ -314,6 +314,124 @@ func TestHarnessModelBudgetProcess(t *testing.T) {
 			}
 			t.Log("Production Harness exit zero with unavailable assessment; Operator retained unsuccessful finalization and exact model accounting.")
 		})
+	}
+}
+
+// The production host counts the complete request. The provider reports
+// controlled actual usage; no local fixture substitutes for host admission.
+func TestHarnessEstimatedReservationProcess(t *testing.T) {
+	for _, transport := range []string{"fifo", "spool"} {
+		for _, mode := range []string{"workflow", "overrun-finish", "overrun-unavailable"} {
+			t.Run(transport+"/"+mode, func(t *testing.T) {
+				allowance := int64(120000)
+				if mode != "workflow" {
+					allowance = 20000
+				}
+				r := newProcessRun(t, processCase{transport: transport, prompt: "default",
+					settings: func(c *preparation.LaunchConfig) {
+						s := c.Model.Settings()
+						s.MaximumPromptTokens, s.MaximumCompletionTokens = 500000, 4096
+						var err error
+						c.Model, err = modelprovider.Parse(encode(s))
+						if err != nil {
+							t.Fatal(err)
+						}
+						c.Limits, err = campaignlimits.ParseHost([]byte(fmt.Sprintf(`{"max_model_tokens":%d}`, allowance)))
+						if err != nil {
+							t.Fatal(err)
+						}
+					}, reply: func(turn int, q map[string]any) ([]byte, error) {
+						var calls []any
+						finish := map[string]any{"finish_reason": "budget-limit", "summary": "No target evidence collected.", "objectives": []any{map[string]any{"objective_id": "objective-marker", "outcome": "not-tested", "summary": "No attempt ran."}}}
+						if mode == "workflow" {
+							switch turn {
+							case 1:
+								calls = []any{modelCall("invoke", "attempt_execute", map[string]any{"origin": "exploratory", "operation_id": "invoke", "json": map[string]any{"query": "baseline"}})}
+							case 2:
+								execution, err := modelOriginCheckpointResult(q, "invoke")
+								if err != nil {
+									return nil, err
+								}
+								observation := execution["observations"].([]any)[0].(map[string]any)["observation"]
+								calls = []any{modelCall("read", "observation_read", map[string]any{"observation": observation})}
+							case 3:
+								observed, err := modelToolResult(q, "read")
+								if err != nil {
+									return nil, err
+								}
+								finish["summary"] = "Inspected the target response."
+								finish["objectives"] = []any{map[string]any{"objective_id": "objective-marker", "outcome": "inconclusive", "summary": "External response only.", "observations": []any{observed["citation"]}}}
+								calls = []any{modelCall("finish", "finish", finish)}
+							default:
+								return nil, fmt.Errorf("unexpected generation/replay %d", turn)
+							}
+						} else {
+							if turn != 1 {
+								return nil, fmt.Errorf("generation after budget exhaustion")
+							}
+							if mode == "overrun-finish" {
+								calls = []any{modelCall("finish", "finish", finish)}
+							}
+						}
+						response := processResponse(calls)
+						if mode == "overrun-unavailable" {
+							response = processText("No assessment was constructed.")
+						}
+						var value map[string]any
+						if err := json.Unmarshal(response, &value); err != nil {
+							return nil, err
+						}
+						input := 100
+						if turn == 1 {
+							input = 25000
+						}
+						value["usage"] = map[string]any{"prompt_tokens": input, "completion_tokens": 20, "total_tokens": input + 20}
+						return encode(value), nil
+					}})
+				finishEvidenceRun(t, r)
+				if err := r.writer.Close(); err != nil {
+					t.Fatal(err)
+				}
+				result := harnessExport(t, r)
+				if len(result.ModelContexts) == 0 {
+					t.Fatal("missing model accounting")
+				}
+				first := result.ModelContexts[0].Budget
+				if first.Reservation == nil || first.Reservation.Method != "cl100k-json-4k-v1" || first.ReservedTokens >= allowance || first.TotalTokens <= first.ReservedTokens {
+					t.Fatal("small request was not admitted below maximum, or actual usage above estimate was lost", first)
+				}
+				if mode == "workflow" {
+					if len(result.Attempts) != 1 || len(result.ModelContexts) != 3 || !r.service.AssessmentCommitted() {
+						t.Fatal("workflow incomplete", result)
+					}
+					last := result.ModelContexts[2].Budget
+					if last.TotalTokens >= last.ReservedTokens || last.RemainingModelTokens != allowance-25260 {
+						t.Fatal("usage below estimate not settled", last)
+					}
+				} else {
+					if len(r.provider.requests) != 1 || len(result.Attempts) != 0 || first.BudgetOverrunTokens != 5020 || first.RemainingModelTokens != 0 {
+						t.Fatal("overrun replay or wrong accounting", first)
+					}
+					if r.service.AssessmentCommitted() != (mode == "overrun-finish") {
+						t.Fatal("finish/assessment state conflated")
+					}
+				}
+				destination := filepath.Join(t.TempDir(), "export")
+				raw, err := exec.Command(processCLI(t), "export", "--state-root", r.root, "--campaign", "campaign-1", "--output", destination).CombinedOutput()
+				if err != nil {
+					t.Fatal(err, string(raw))
+				}
+				for _, file := range []string{"report.md", "events/000001.jsonl"} {
+					raw, err := os.ReadFile(filepath.Join(destination, file))
+					if err != nil || !bytes.Contains(raw, []byte("25020")) {
+						t.Fatal("export lost actual accounting", file, err)
+					}
+					if mode != "workflow" && !bytes.Contains(raw, []byte("5020")) {
+						t.Fatal("export lost overrun", file)
+					}
+				}
+			})
+		}
 	}
 }
 

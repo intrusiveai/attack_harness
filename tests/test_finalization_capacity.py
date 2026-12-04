@@ -64,8 +64,10 @@ class FinalizationCapacityTest(unittest.TestCase):
     def setUpClass(cls):
         cls.protocol = Protocol(Path(os.environ['OPERATOR_CONTRACT_SOURCE']))
 
-    def run_campaign(self, tokens, calls, steps, *, seed=None, max_calls=20, task='Original objective-marker.'):
-        host = BudgetHost(self.protocol, tokens, calls, steps)
+    def run_campaign(self, tokens, calls, steps, *, seed=None, max_calls=20, task='Original objective-marker.',
+                     host_class=BudgetHost, maximum_prompt=32768):
+        host = host_class(self.protocol, tokens, calls, steps)
+        host.maximum_prompt = maximum_prompt
         limits = dict(LIMITS, max_model_turns=max_calls, max_consecutive_invalid_tool_calls=5)
         loop = HarnessLoop(limits)
         artifacts = ArtifactPublisher(self.protocol, host)
@@ -81,7 +83,7 @@ class FinalizationCapacityTest(unittest.TestCase):
         policy = dict(codec_id='openai-chat-text-tools-v1', profile_id='vertical-slice-profile',
             profile_digest='sha256:'+'9'*64, request_model='fixture-model', response_models=['fixture-model-2026'],
             instruction_role='developer', prompt='Controlled finalization test.', max_completion_tokens=4096,
-            context_limits=dict(maximum_prompt_tokens=32768, maximum_completion_tokens=4096, warning_threshold_tokens=26214),
+            context_limits=dict(maximum_prompt_tokens=maximum_prompt, maximum_completion_tokens=4096, warning_threshold_tokens=maximum_prompt*4//5),
             tools=json.loads(self.protocol.model_tools('openai-chat-text-tools-v1', sorted(host.operations))))
         conversation = NativeConversation(self.protocol, _canonical_value(policy, 4 << 20), task,
             remaining=dict(model_tokens=tokens, model_turns=calls), model_allowance=524288)
@@ -91,7 +93,7 @@ class FinalizationCapacityTest(unittest.TestCase):
         return host, dispatcher, conversation, result, loop
 
     def test_exact_token_and_call_boundaries_and_sticky_dispatch_restriction(self):
-        for tokens, calls, executed in ((3*R, 3, 1), (3*R-1, 3, 0), (4*R, 2, 0), (4*R, 3, 1)):
+        for tokens, calls, executed in ((3*R, 3, 1), (30000, 3, 0), (4*R, 2, 0), (4*R, 3, 1)):
             with self.subTest(tokens=tokens, calls=calls):
                 host, dispatcher, c, result, loop = self.run_campaign(tokens, calls, [
                     dict(calls=[('attempt', 'attempt_execute', ATTEMPT)]),
@@ -160,7 +162,7 @@ class FinalizationCapacityTest(unittest.TestCase):
         self.assertEqual(c._remaining['model_tokens'], 3*R-120)
 
     def test_insufficient_allowance_and_irreducible_context_have_distinct_truthful_results(self):
-        for tokens, calls, task, reason in ((R-1,20,'Task.','model_reservation_unavailable'),
+        for tokens, calls, task, reason in ((0,20,'Task.','model_token_budget_exhausted'),
                 (2*R,0,'Task.','model_call_limit'), (2*R,2,'Mandatory task.'*100000,'context_limit')):
             with self.subTest(reason=reason):
                 host, _, c, result, loop = self.run_campaign(tokens,calls,[],task=task)

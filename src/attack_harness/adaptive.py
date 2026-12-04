@@ -57,6 +57,7 @@ class NativeConversation:
         self._last_checkpoint_usage = -1
         self._model_allowance = model_allowance
         self.model_admission_failure = None
+        self.model_admission_facts = None
         self._finalizing = False
         self._repair = None
         self._assessment_phase = False
@@ -376,7 +377,7 @@ class NativeConversation:
             observed, limit = sizing['estimated_input_tokens'], sizing['maximum_prompt_tokens']
             field = '/context_limits/maximum_prompt_tokens'
             message = f'Mandatory context overflow: estimated input tokens {observed} exceed maximum_prompt_tokens={limit}.'
-            correction = 'Reduce mandatory campaign context or configure a larger prompt allowance with enough campaign tokens for its full reservation.'
+            correction = 'Reduce mandatory campaign context or configure a larger prompt allowance and campaign budget; Operator will measure admission for the resulting request.'
         elif sizing:
             observed, limit = (sizing['relay_bytes'], sizing['relay_limit_bytes']) if sizing['relay_bytes'] > sizing['relay_limit_bytes'] else (sizing['native_request_upper_bytes'], sizing['request_limit_bytes'])
             field = '/conversation'
@@ -391,21 +392,40 @@ class NativeConversation:
         return ContractError(message, reason='context_limit', field_path=field, correction=correction)
 
     def model_reservation(self):
-        return self._context_limits['maximum_prompt_tokens'] + self._context_limits['maximum_completion_tokens']
+        """Advisory planning cost, never Operator's next-request reservation."""
+        raw = self._context_raw(dict(purpose='generation', conversation=self._request[self._history_field()]))
+        return min(self._context_limits['maximum_prompt_tokens'], self._estimated_tokens(raw)) + self._context_limits['maximum_completion_tokens']
 
     def can_fund_model(self, remaining_calls=float('inf')):
-        reserve = self.model_reservation()
-        remaining = self._remaining.get('model_tokens', reserve)
-        self.model_admission_failure = None
-        if remaining < reserve:
-            if self._model_allowance is not None:
-                require(0 <= remaining <= self._model_allowance <= 2**53 - 1)
-                self.model_admission_failure = dict(kind='model-tokens',
-                    total_allowance=self._model_allowance,
-                    consumed=self._model_allowance - remaining, remaining=remaining,
-                    next_request_reservation=reserve)
+        # Only authoritative exhaustion/denial gates generation locally. The host
+        # measures the fully assembled request; a local estimate cannot deny it.
+        return (self.model_admission_failure is None and
+                self._remaining.get('model_tokens', 1) > 0 and
+                min(self._remaining.get('model_turns', 1), remaining_calls) > 0)
+
+    def model_denied(self, error):
+        diagnostic = error.get('diagnostic', {})
+        if (error.get('code') != 'LIMIT_EXCEEDED' or error.get('effect_state') != 'none' or
+                error.get('disposition') != 'gap-and-continue' or
+                diagnostic.get('reason') != 'model_reservation_unavailable'):
             return False
-        return min(self._remaining.get('model_turns', 1), remaining_calls) > 0
+        facts = diagnostic.get('facts', {})
+        require(facts.get('budget_kind') == 'model-tokens' and diagnostic.get('execution_occurred') == 'no')
+        names = ('total_allowance', 'consumed', 'remaining', 'next_request_reservation')
+        require(all(type(facts.get(k)) is int for k in names))
+        self.model_admission_failure = dict(kind='model-tokens', **{k: facts[k] for k in names})
+        self.model_admission_facts = deepcopy(facts)
+        self._remaining['model_tokens'] = facts['remaining']
+        # The shared handoff forbids retrying even a reduced request after denial.
+        return True
+
+    def exhausted_model_facts(self):
+        facts = dict(remaining=self._remaining['model_tokens'],
+                     budget_overrun_tokens=(self._budget or {}).get('budget_overrun_tokens', 0))
+        if self._model_allowance is not None:
+            facts.update(total_allowance=self._model_allowance,
+                         consumed=self._model_allowance + facts['budget_overrun_tokens'] - facts['remaining'])
+        return facts
 
     def _finalization_guidance(self):
         review = ''
@@ -424,8 +444,8 @@ class NativeConversation:
                 'Protected capacity does not guarantee an accepted assessment. Acceptance does not mean cleanup completed.')
 
     def prepare_finalization(self, remaining_calls=float('inf')):
-        # Admission policy only: Operator remains the token accounting owner.
-        # Equality permits one exploration request while preserving two reserves.
+        # Best-effort planning for assessment and one correction, not guaranteed
+        # admission. Each changed request is measured authoritatively by Operator.
         if not self._finalizing and (
                 self._remaining.get('model_tokens', float('inf')) < 3 * self.model_reservation()
                 or min(self._remaining.get('model_turns', float('inf')), remaining_calls) < 3):
@@ -643,7 +663,12 @@ class AdaptiveHarness:
                 accounting = self.conversation.model_admission_failure
                 if accounting is not None:
                     self.dispatcher.report_stopping('budget-limit',
-                        budget=self.finalizer.budget(), now=self.finalizer.clock(), model_budget=accounting)
+                        budget=self.finalizer.budget(), now=self.finalizer.clock(), model_budget=accounting,
+                        model_facts=self.conversation.model_admission_facts)
+                elif self.conversation._remaining.get('model_tokens', 1) == 0:
+                    self.dispatcher.report_stopping('budget-limit',
+                        budget=self.finalizer.budget(), now=self.finalizer.clock(),
+                        model_facts=self.conversation.exhausted_model_facts())
                 else:
                     self.dispatcher.report_stopping('model-turn-limit',
                         budget=self.finalizer.budget(), now=self.finalizer.clock())
@@ -701,6 +726,12 @@ class AdaptiveHarness:
                     operation_id=self.client.operation_id("model-generate"),
                 )
                 if reply.error is not None:
+                    if self.conversation.model_denied(reply.error):
+                        # Settle the local response phase without pretending a
+                        # provider response or tool execution occurred.
+                        self.loop.accept_response(0)
+                        self.loop.end_turn()
+                        return self._finish_unavailable('budget-limit', model_admission=True)
                     self.client.fail("model-generation-failed")
                 result_raw = _canonical_value(reply.result, ORDINARY_LIMIT)
                 batch = native_batch(self.protocol, self.conversation.policy_raw,
@@ -716,6 +747,10 @@ class AdaptiveHarness:
                 self.client.fail("model-contract-failed", cause=error)
 
             self.conversation.observe_budget(reply.result,request_raw)
+            # A valid response may settle above its reservation, even exhausting
+            # the campaign. Permit its finish, but block new target exploration.
+            if self.conversation._remaining['model_tokens'] == 0:
+                self._prepare_finalization()
             if hasattr(self.conversation, 'on_model_response'):
                 self.conversation.on_model_response(batch)
             if batch.disposition == "tool-calls":
@@ -746,5 +781,7 @@ class AdaptiveHarness:
             self.loop.end_turn()
 
         if self.loop.snapshot()["mode"] == "finalizing":
+            if self.conversation._remaining.get('model_tokens', 1) == 0:
+                return self._finish_unavailable('budget-limit', model_admission=True)
             return self._finish_unavailable(self._unavailable_reason())
         raise RuntimeStopped("closed")

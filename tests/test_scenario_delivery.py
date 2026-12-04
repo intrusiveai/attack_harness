@@ -128,6 +128,8 @@ class ScenarioHost(ScriptedHost):
         result["context_budget"].update(
             requested_completion_tokens=limits["maximum_completion_tokens"],
             reserved_tokens=limits["maximum_prompt_tokens"]+limits["maximum_completion_tokens"],
+            reservation=dict(method="maximum-input-fallback", estimated_input_tokens=0, buffer_tokens=0, input_tokens=limits["maximum_prompt_tokens"], fallback_reason="counting_failed"),
+            budget_overrun_tokens=0,
             remaining_prompt_tokens=limits["maximum_prompt_tokens"]-100,
             near_prompt_limit=100 >= limits["warning_threshold_tokens"])
         if self.codec != "bedrock-converse-text-tools-v1":

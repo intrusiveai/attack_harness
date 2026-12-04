@@ -97,6 +97,12 @@ class RepairHost(SimpleHost):
 
     def request(self, operation, body, *, operation_id):
         if operation == 'engine.model_generate':
+            if self.terminate == 'tokens' and self.step == 3:
+                from reservation_fixture import model_denial
+                self.events.append((operation, deepcopy(body), operation_id))
+                reply = Reply({})
+                reply.error = model_denial(30828)
+                return reply
             self.events.append((operation, deepcopy(body), operation_id))
             self.model_requests.append(deepcopy(body))
             self.model_turn += 1
