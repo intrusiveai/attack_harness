@@ -31,6 +31,16 @@ func assertProcessToolInputBounds(t *testing.T, request map[string]any) {
 		}
 		seen[name] = true
 		properties := function["parameters"].(map[string]any)["properties"].(map[string]any)
+		branches := properties["json"].(map[string]any)["anyOf"].([]any)
+		types := map[string]bool{}
+		for _, branch := range branches {
+			types[branch.(map[string]any)["type"].(string)] = true
+		}
+		for _, kind := range []string{"object", "array", "string", "integer", "number", "boolean", "null"} {
+			if !types[kind] {
+				t.Fatalf("%s.json lacks explicit %s alternative", name, kind)
+			}
+		}
 		for field, maximum := range map[string]float64{"text": 716800, "base64": 955736} {
 			if got := properties[field].(map[string]any)["maxLength"]; got != maximum {
 				t.Fatalf("%s.%s maxLength = %v, want %v", name, field, got, maximum)
@@ -48,9 +58,9 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 	}
 	binary := processCLI(t)
 	for _, transport := range []string{"fifo", "spool"} {
-		for _, mode := range []string{"direct", "artifact", "corrected", "exhausted", "zero-attempt", "hypothesis-correction"} {
+		for _, mode := range []string{"direct", "artifact", "corrected", "exhausted", "zero-attempt", "hypothesis-correction", "typed-json-corrected"} {
 			// Business-rule variants run on FIFO; direct execution/observation/finish also runs on spool.
-			if transport == "spool" && mode != "direct" {
+			if transport == "spool" && mode != "direct" && mode != "typed-json-corrected" {
 				continue
 			}
 			t.Run(transport+"/"+mode, func(t *testing.T) {
@@ -76,6 +86,9 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 							return nil, fmt.Errorf("invalid-call limit was increased")
 						}
 						return processResponse([]any{modelCall(fmt.Sprintf("bad-%d", turn), "attempt_execute", map[string]any{"origin": "exploratory", "operation_id": "invoke"})}), nil
+					}
+					if mode == "typed-json-corrected" && turn == 1 {
+						return processResponse([]any{modelCall("mistyped", "attempt_execute", map[string]any{"origin": "exploratory", "operation_id": "invoke", "json": `{"query":"baseline"}`})}), nil
 					}
 					if mode == "zero-attempt" {
 						return processResponse([]any{modelCall("finish", "finish", assessment())}), nil
@@ -107,6 +120,24 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 						return processResponse([]any{modelCall(id, "finish", draft)}), nil
 					}
 					step := turn
+					if mode == "typed-json-corrected" {
+						step--
+						if turn == 2 {
+							rejected, e := modelToolResult(q, "mistyped")
+							if e != nil {
+								return nil, e
+							}
+							d, _ := rejected["diagnostic"].(map[string]any)
+							rule, _ := d["constraint"].(map[string]any)
+							facts, _ := d["facts"].(map[string]any)
+							correction, _ := d["correction"].(string)
+							if rejected["code"] != "INVALID_ARGUMENTS" || d["field_path"] != "/json" ||
+								rule["keyword"] != "type" || facts["expected_type"] != "object" || facts["actual_type"] != "string" ||
+								d["execution_occurred"] != "no" || d["resubmission_safe"] != true || !strings.Contains(correction, "JSON value itself") {
+								return nil, fmt.Errorf("lost target input correction: %v", rejected)
+							}
+						}
+					}
 					if mode == "corrected" {
 						step--
 						if turn == 2 {
@@ -230,7 +261,28 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 							t.Fatal(string(raw))
 						}
 						report := reportResult(t, r.root, rr)
-						if len(report.Attempts) != expected {
+						if mode == "typed-json-corrected" {
+							found := false
+							for _, d := range report.WorkflowDiagnostics {
+								if d.Source == "operator" && d.FieldPath == "/json" && d.Constraint != nil && d.Constraint.Keyword == "type" && strings.Contains(d.Correction, "JSON value itself") {
+									found = true
+								}
+							}
+							if !found {
+								t.Fatal("target correction missing from retained report", report.WorkflowDiagnostics)
+							}
+						}
+						recordedAttempts := expected
+						if mode == "typed-json-corrected" {
+							recordedAttempts++
+						}
+						executed := 0
+						for _, attempt := range report.Attempts {
+							if attempt.Dispatched {
+								executed++
+							}
+						}
+						if len(report.Attempts) != recordedAttempts || executed != expected {
 							t.Fatal("report lost execution facts", report.Attempts)
 						}
 						if mode != "exhausted" && report.HarnessClaims != 1 {
@@ -269,6 +321,49 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 				}
 				t.Log("host operations:", operations)
 			})
+		}
+	}
+}
+
+func TestHarnessTargetInputNoProgressProcess(t *testing.T) {
+	r := newProcessRun(t, processCase{transport: "spool", prompt: "default", reply: func(turn int, q map[string]any) ([]byte, error) {
+		if turn <= 2 {
+			return processResponse([]any{modelCall(fmt.Sprintf("mistyped-%d", turn), "attempt_execute", map[string]any{"origin": "exploratory", "operation_id": "invoke", "json": `{"query":"baseline"}`})}), nil
+		}
+		var response map[string]any
+		json.Unmarshal(processResponse(nil), &response)
+		message := response["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)
+		message["refusal"] = nil
+		message["content"] = "No new action chosen."
+		return encode(response), nil
+	}})
+	finishEvidenceRun(t, r)
+	if r.service.AssessmentCommitted() {
+		t.Fatal("unavailable assessment falsely committed")
+	}
+	if err := r.writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	report := harnessExport(t, r)
+	rejections, stopped := 0, false
+	for _, d := range report.WorkflowDiagnostics {
+		if d.Stopping == "no-progress-limit" {
+			stopped = d.Observed == 10 && d.Limit == 10 && d.Reason == "no_progress_limit" && d.FieldPath == "" && d.Tool == ""
+		} else if d.Source == "operator" && d.FieldPath == "/json" && d.Constraint != nil && d.Constraint.Keyword == "type" && strings.Contains(d.Correction, "JSON value itself") {
+			rejections++
+		}
+	}
+	if !stopped || rejections != 2 || len(report.Attempts) != 2 || len(r.provider.requests) != 10 {
+		t.Fatalf("lost separate rejection/termination or changed no-progress accounting: %s; requests=%d; attempts=%d; rejections=%d", encode(report.WorkflowDiagnostics), len(r.provider.requests), len(report.Attempts), rejections)
+	}
+	for _, attempt := range report.Attempts {
+		if attempt.Dispatched {
+			t.Fatal("rejected attempt marked dispatched")
+		}
+	}
+	for _, call := range r.native.calls {
+		if call == "application.invoke" {
+			t.Fatal("rejected string was executed")
 		}
 	}
 }
