@@ -487,8 +487,11 @@ class NativeConversation:
                 except (ValueError, RecursionError): return
             if isinstance(content,dict) and isinstance(content.get('diagnostic'),dict):
                 d=content['diagnostic']
-                entry={k:d[k] for k in ('reason','field_path','correction','execution_occurred','resubmission_safe') if k in d}
-                if entry not in corrections:corrections.append(entry)
+                # Diagnostics already have shared bounds and trusted producer validation.
+                # Keep rule/type facts as well as prose through fresh checkpoints.
+                entry=deepcopy(d)
+                if entry in corrections:corrections.remove(entry)
+                corrections.append(entry)
                 del corrections[:-8]
             collect(content)
         for value in self._checkpoint_evidence:

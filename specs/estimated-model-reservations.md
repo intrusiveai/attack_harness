@@ -1,6 +1,6 @@
 # Estimated model reservations
 
-Harness MUST adopt the exact Operator-owned 0.14.0 interface approved in
+Harness MUST adopt the exact Operator-owned 0.14.1 interface approved in
 `build/contract-lock.json`, its Python implementation, and shared reservation
 fixtures. CI provenance MUST select that implementation without making source
 commit equality a runtime compatibility requirement. Older interfaces MUST fail

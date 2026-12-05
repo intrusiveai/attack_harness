@@ -231,8 +231,12 @@ class AdaptiveTest(unittest.TestCase):
                 self.assertEqual(conversation._compaction_ledger,[{"kind":"citation","identifier":"observation-2"}, {"kind":"execution","identifier":"returned-1"}, {"kind":"readable_observation","identifier":"observation-1"}])
 
     def test_compaction_preserves_corrections_across_native_codecs(self):
-        diagnostic = dict(reason="invalid_structure", field_path="/claims/1/uncertainties/0",
-            correction="Reference a declared uncertainty label; put prose in its description.",
+        diagnostic = dict(source="operator", stage="arguments", reason="invalid_structure", field_path="/json",
+            message="Expected object; received string.",
+            constraint=dict(schema="urn:operator:target-input:sha256:" + "a" * 64,
+                            path="", keyword="type"),
+            facts=dict(expected_type="object", actual_type="string"),
+            correction="Supply the JSON value itself, not a JSON-encoded string. No execution occurred.",
             execution_occurred="no", resubmission_safe=True)
         value = json.dumps(dict(diagnostic=diagnostic))
         cases = {
