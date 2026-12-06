@@ -25,14 +25,15 @@ class ProfileContextTest(unittest.TestCase):
         return relay_cases(json.loads((self.root / 'fixtures' / codec).read_text()))
 
     def conversation(self, codec='model-codec.json', *, maximum=32768,
-                     warning=None, task='Original objective and restrictions.', fixed=30000):
+                     warning=None, task='Original objective and restrictions.', fixed=30000,
+                     completion=4096):
         case = next(c for c in self.cases(codec) if c['mode'] == 'context' and c['valid'])
         policy = deepcopy(case['policy'])
-        policy['context_limits'] = dict(maximum_prompt_tokens=maximum, maximum_completion_tokens=4096,
+        policy['context_limits'] = dict(maximum_prompt_tokens=maximum, maximum_completion_tokens=completion,
                                        warning_threshold_tokens=warning or maximum * 4 // 5)
         for key in ('max_tokens', 'max_completion_tokens', 'max_output_tokens'):
             if key in policy:
-                policy[key] = 4096
+                policy[key] = completion
         return NativeConversation(self.protocol, _canonical_value(policy, ORDINARY_LIMIT), task,
             fixed_context_bytes=fixed, remaining=dict(model_tokens=100000000, model_turns=100))
 
@@ -115,7 +116,9 @@ class ProfileContextTest(unittest.TestCase):
         _, raw = c.body()
         c.observe_budget(dict(context_budget=dict(input_tokens=21000, near_prompt_limit=False,
             remaining_model_tokens=1000000, remaining_model_turns=20)), raw)
-        self.append_text(c, 'Small follow-up.')
+        # Below the warning threshold, but another exchange of the same size
+        # would cross the hard allowance: renew before it.
+        self.append_text(c, 'Follow-up with a modest amount of additional detail.')
         self.assertEqual(c._sizing(c._context_raw(dict(purpose='generation',
             conversation=c._request[c._history_field()])))['reason'], 'anticipated-growth')
         # A low historical usage count cannot price a large new tool result at
@@ -134,6 +137,36 @@ class ProfileContextTest(unittest.TestCase):
         c.reduce_context()
         self.append_text(c, 'No new usage yet.')
         self.assertFalse(c.needs_compaction())
+
+    def test_large_completion_allowance_does_not_renew_every_turn(self):
+        # Issue #59 recipe: 65,536 prompt and 32,768 completion allowances. A
+        # conversation near 25K observed tokens with ordinary exchanges continues
+        # until the warning threshold, instead of renewing after each exchange.
+        c = self.conversation(maximum=65536, completion=32768, fixed=90000)
+        renewals = []
+        for turn in range(1, 30):
+            if c.needs_compaction():
+                renewals.append((turn, c._sizing(c._context_raw(dict(purpose='generation',
+                    conversation=c._request[c._history_field()])))['reason']))
+                c.reduce_context()
+            _, raw = c.body()
+            c.observe_budget(dict(context_budget=dict(input_tokens=c._input_bytes(raw) // 4,
+                near_prompt_limit=c._input_bytes(raw) // 4 >= 52428,
+                remaining_model_tokens=100000000, remaining_model_turns=100)), raw)
+            self.append_text(c, 'Ordinary exchange with tool output. ' * 300)
+        self.assertTrue(renewals)
+        self.assertNotIn('anticipated-growth', {reason for _, reason in renewals})
+        self.assertGreater(min(b - a for a, b in zip([0] + [t for t, _ in renewals], [t for t, _ in renewals])), 3)
+        # Growth that would cross the hard allowance on the next exchange still renews early.
+        c = self.conversation(maximum=65536, completion=32768, fixed=90000)
+        _, raw = c.body()
+        c.observe_budget(dict(context_budget=dict(input_tokens=c._input_bytes(raw) // 4, near_prompt_limit=False,
+            remaining_model_tokens=100000000, remaining_model_turns=100)), raw)
+        self.append_text(c, 'Large tool output. ' * 2500)
+        sizing = c._sizing(c._context_raw(dict(purpose='generation', conversation=c._request[c._history_field()])))
+        self.assertLess(sizing['estimated_input_tokens'], 52428)
+        self.assertEqual(sizing['reason'], 'anticipated-growth')
+        self.assertLess(sizing['next_exchange_headroom_tokens'], 32768)
 
     def test_cached_input_uses_host_total_once(self):
         for codec in ('anthropic-model-codec.json', 'bedrock-model-codec.json'):

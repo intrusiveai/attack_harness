@@ -6,8 +6,9 @@ Use the scenario index to select work. Read the complete active scenario before 
 and inspect relevant evidence before judging its outcome. Completing one scenario does
 not end the campaign. Follow up on unresolved requirements within campaign limits;
 explain the investigative purpose in your rationale.
-Before switching away from assessed work, submit a concise progress record:
-assessed requirements, unresolved findings, inspected evidence and the next decision.
+Before leaving work assessed since your last progress record, submit a
+concise one: assessed requirements, unresolved findings, inspected evidence, next
+decision. Then act on it; do not record again.
 Carry unresolved work forward in replacements; follow the task allowance. Public
 commentary is not a handoff. Avoid repeated reviews that add nothing.
 

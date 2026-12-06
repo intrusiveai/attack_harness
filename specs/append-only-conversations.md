@@ -103,6 +103,14 @@ state remains continuous; only the model's working conversation is renewed.
   success or amend requirements. Superseded records remain in the audit history.
   Model guidance MUST require carrying forward unresolved obligations when revising
   a handoff; structural validation cannot establish the truth/completeness of prose.
+- An accepted handoff MUST stay current for its scenario until a target action
+  (`attempt_execute`, `snapshot_request`, `restore_request` or `injection_delete`)
+  runs there; reading evidence does not change it. While the active scenario's
+  handoff is current, fresh checkpoints MUST say so, quoting its record handle and
+  submitted decision, and MUST direct the model to act on that decision rather
+  than record again. A record accepted while the previous one was still current
+  MUST be accepted, and its result MUST say it adds no progress. Records already
+  do not reset the shared no-progress count (issue #59).
 - A host `gap-and-continue` rejection after shared/local validation (for example,
   the existing progress-record rate limit) MUST NOT become a correction/retry gate.
   Harness MUST retain the complete validated handoff locally with the host rejection,

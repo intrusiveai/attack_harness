@@ -19,8 +19,11 @@ tool declarations, including their JSON escaping, as fixed request overhead.
   cache reads/writes already included by the native codec. New content MUST NOT
   inherit a cheaper-than-initial byte estimate from a previous small request.
 - A warning threshold or anticipated growth MUST trigger renewal before the hard
-  prompt allowance is exceeded. Growth headroom MUST cover at least the completion
-  allowance and expand to account for the latest exchange's growth.
+  prompt allowance is exceeded. Growth headroom MUST be the latest exchange's
+  estimated growth. It MUST NOT reserve the whole completion allowance: when that
+  allowance is a large share of the prompt allowance, every conversation above
+  the difference would renew after each exchange (issue #59). Each request is
+  measured again before it is sent, so a larger exchange still renews then.
 - Historical warning flags MUST NOT independently trigger another checkpoint
   after the warned conversation has already been renewed.
 - No independent 1 MiB conversation threshold may remain. The ordinary-envelope
