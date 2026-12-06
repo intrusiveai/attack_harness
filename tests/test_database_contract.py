@@ -75,7 +75,10 @@ class DatabaseContractTest(unittest.TestCase):
             validator = Draft202012Validator(schema)
             for case in self.cases:
                 with self.subTest(codec=codec, case=case['name']):
-                    self.assertEqual(validator.is_valid(case['arguments']), case['valid'])
+                    # Declarations are outlines; runtime validation alone rejects
+                    # the remaining invalid cases before host contact.
+                    self.assertEqual(validator.is_valid(case['arguments']),
+                                     case.get('provider_valid', case['valid']))
 
     def test_injection_fields_are_absent_without_the_admitted_injection_capability(self):
         tools = json.loads(self.protocol.model_tools('openai-chat-text-tools-v1', ['engine.attempt_execute']))

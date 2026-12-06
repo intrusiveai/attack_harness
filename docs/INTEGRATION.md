@@ -375,8 +375,9 @@ Cleanup failures do not replace the primary failure.
 
 The compact target view includes service resources with endpoint-detail handles.
 Read the selected endpoint with `reference_read` before constructing setup; the
-verified detail contains its selector constraints and delivery schema. Detailed
-examples are available through `tool-guide:attempt_execute`.
+verified detail contains its selector constraints and delivery schema. Each
+surface's setup fields and examples are in
+`tool-guide:attempt_execute.setup.<surface>`.
 
 - `http-route-set` endpoints advertise independent exact method/path allowlists.
   Empty or omitted lists impose no endpoint restriction, but do not authorize
@@ -448,8 +449,9 @@ This changes a successful non-streaming model response delivered to the target
 application; it does not change Harness's own model response. Select the advertised
 application-facing `model_codec`, use simulation mode and permitted once/standing
 scope, and address placement pointers from the whole response JSON. Target input
-fields remain those of the selected operation. Read `tool-guide:attempt_execute`
-for the shared selector, placement and payload guidance.
+fields remain those of the selected operation. Read
+`tool-guide:attempt_execute.setup.model_response` for the selector, placement and
+payload guidance.
 
 Valid JSON injection content may deliberately contain malformed tool names or
 argument strings. It is still subject to size, placement and authorization checks.
@@ -594,8 +596,14 @@ state. Target schemas are preserved intact, including their real input field nam
 Supporting campaign documents retain usable references. Advanced target resources
 have detail handles beside their service/namespace; capabilities needed later stay
 discoverable. The prompt and complete bundle are not advertised as routine reading.
-`reference_read` also accepts `tool-guide:<tool_name>` for detailed arguments and
-examples. These references use the existing verified lookup, not new aliases.
+`reference_read` also accepts `tool-guide:<tool_name>`, which returns the tool's
+model-facing declaration, examples and a list of section guides. Contract 0.14.3
+sends `attempt_execute` setup items and optional `finish` sections as outlines;
+their details are in `tool-guide:attempt_execute.setup.<surface>` and
+`tool-guide:finish.<section>`, each readable in one default 4 KiB read. Neither
+kind of guide is the complete validation schema; runtime validation remains
+authoritative. Guides use the existing verified lookup, not new aliases, and are
+not listed in the per-turn reference list.
 Stable purpose and trust rules live in the short privileged prompt; complete
 scenario requirements remain task data. Independent reads can share a model response;
 dependent actions wait for the earlier results.

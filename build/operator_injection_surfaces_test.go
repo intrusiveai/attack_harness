@@ -5,6 +5,7 @@ package preparation_test
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/intrusiveai/operator_sandbox/internal/modelprovider"
@@ -47,7 +48,10 @@ func runAllInjectionSurfacesHarness(t *testing.T, in preparation.Input, surfaces
 							for _, value := range values {
 								got = append(got, value.(string))
 							}
-							if !reflect.DeepEqual(got, surfaces) || len(setup["oneOf"].([]any)) != len(surfaces) {
+							// Setup items are an outline; each surface's details are a section guide.
+							description, _ := setup["description"].(string)
+							if _, branches := setup["oneOf"]; !reflect.DeepEqual(got, surfaces) || branches ||
+								!strings.Contains(description, "tool-guide:attempt_execute.setup.<surface>") {
 								return nil, fmt.Errorf("authorized surfaces lost during Harness initialization: %v", got)
 							}
 						}
@@ -60,13 +64,7 @@ func runAllInjectionSurfacesHarness(t *testing.T, in preparation.Input, surfaces
 						})}), nil
 					}})
 				r.finish(t)
-				if maximum == 32768 {
-					failure := r.service.WorkflowFailure()
-					if len(r.provider.requests) != 0 || r.service.AssessmentCommitted() || failure == nil || failure.Reason != "context_limit" || failure.Limit != maximum || failure.Observed <= maximum {
-						t.Fatal("full catalog must reject insufficient prompt allowance honestly", failure)
-					}
-					return
-				}
+				// Contract 0.14.3 outline declarations fit the full catalog in 32K too.
 				if !r.service.AssessmentCommitted() || !r.service.StopAccepted() || len(r.provider.requests) != 1 {
 					t.Fatal("Harness did not initialize and finish normally")
 				}

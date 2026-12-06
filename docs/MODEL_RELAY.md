@@ -60,12 +60,14 @@ input corrections retain their model-facing field, schema constraint, expected a
 actual types, corrective guidance, and execution/retry status. Fresh checkpoints
 retain those bounded diagnostic details, with repeated corrections kept recent;
 terminal no-progress diagnostics remain separate from earlier rejections.
-Explicit JSON alternatives increase declaration size. The complete six-surface
-catalog can exceed a 32K prompt allowance before generation; select an adequate
-Operator profile for the admitted tools and campaign context. Harness reports a
-context-limit failure instead of dropping capabilities or increasing allowances.
-The controlled all-surface fixture verifies rejection at 32K and completion at 64K;
-these are fixture results, not universal model capacity claims.
+Contract 0.14.3 sends outline declarations: `attempt_execute` setup items and
+the optional `finish` sections name on-demand section guides instead of
+repeating their detailed schemas, and matcher values are one bounded "any JSON
+value" node. Accepted and rejected arguments are unchanged. The complete
+OpenAI-chat catalog with all six surfaces shrinks from 65,095 to 22,885 bytes.
+Select an Operator profile adequate for the admitted tools and campaign context;
+Harness reports a context-limit failure instead of dropping capabilities or
+increasing allowances.
 
 Unknown completion states fail explicitly; no automatic replay or argument repair
 is performed. Assessment repair and inspected-evidence rules remain in effect.

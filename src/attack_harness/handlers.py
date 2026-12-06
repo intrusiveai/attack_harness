@@ -109,7 +109,7 @@ class FixedHandlers:
         try:
             source, content = self.inputs.entry(arguments['reference_id'])
         except ContractError as error:
-            raise ToolError('invalid_reference', 'Unknown reference.', path='/reference', correction='Use an existing reference or tool-guide:<advertised tool name>.') from None
+            raise ToolError('invalid_reference', 'Unknown reference.', path='/reference', correction='Use an existing reference, tool-guide:<advertised tool name>, or a section guide that tool guide lists.') from None
         offset = arguments['offset']
         if offset > len(content):
             raise ToolError("range_exceeded", "Reference offset exceeds content size.", path="/offset", correction=f"Use an offset from 0 through {len(content)} for this reference, or start at 0. An offset equal to size returns EOF.")
