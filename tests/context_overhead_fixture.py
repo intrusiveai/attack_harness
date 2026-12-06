@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from operator_contracts.canonical import _canonical_value, raw_digest
-from operator_contracts.model_tools import tool_guidance
+from operator_contracts.model_tools import tool_guidance, tool_guide_names
 from attack_harness.composition import compose_campaign
 from test_scenario_delivery import ScenarioHost, ScenarioInputs, support_bundle
 from test_vertical_slice import Clock, LIMITS
@@ -19,7 +19,8 @@ class MeasuredInputs(ScenarioInputs):
     def __init__(self, protocol, root, host):
         super().__init__(protocol, root, support_bundle(), host)
         self.references = {}
-        for name in TOOLS:
+        # Operator delivers one guide per tool plus each dotted section guide.
+        for name in tool_guide_names(protocol):
             identifier = 'tool-guide:' + name
             content = tool_guidance(protocol, name)
             self.references[identifier] = (dict(entry_id=identifier, role='reference', root_kind='input',

@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 from operator_contracts import ContractError, Protocol
+from operator_contracts.model_tools import tool_guidance
 from test_instruction_boundary import CODECS
 
 
@@ -44,5 +45,9 @@ class InjectionSurfacesContractTest(unittest.TestCase):
                     else:
                         setup = parameters['properties']['setup']['items']
                         self.assertEqual(setup['properties']['surface']['enum'], case['surfaces'])
-                        self.assertEqual(sorted(branch['properties']['surface']['const']
-                                                for branch in setup['oneOf']), case['surfaces'])
+                        # Each surface's details are a dotted guide, not a declaration branch.
+                        self.assertNotIn('oneOf', setup)
+                        self.assertIn('tool-guide:attempt_execute.setup.<surface>', setup['description'])
+                        for surface in case['surfaces']:
+                            guide = json.loads(tool_guidance(self.protocol, 'attempt_execute.setup.' + surface))
+                            self.assertEqual(guide['arguments']['properties']['surface']['const'], surface)

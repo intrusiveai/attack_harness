@@ -7,7 +7,10 @@ import unittest
 
 from operator_contracts import Protocol, ContractError
 from operator_contracts.canonical import _canonical_value
+from operator_contracts.loop import HarnessLoop
 from attack_harness.composition import build_task
+from attack_harness.handlers import FixedHandlers
+from test_vertical_slice import LIMITS
 from attack_harness.tools import ToolCall
 from context_overhead_fixture import MeasuredHost, MeasuredInputs, measure
 from test_instruction_boundary import CODECS, tool_segment
@@ -38,6 +41,17 @@ class ContextOverheadTest(unittest.TestCase):
         self.assertNotIn('shared_tool_guidance', task)
         # Advanced examples remain available through the original guide mechanism.
         self.assertIn(b'minimal_inline_example', inputs.entry('tool-guide:finish')[1])
+        # Section guides named by outlined declarations are readable on demand,
+        # and stay out of the per-turn reference list like whole-tool guides.
+        guide = json.loads(inputs.entry('tool-guide:attempt_execute')[1])
+        self.assertIn('tool-guide:attempt_execute.setup.model_response', guide['section_guides'])
+        handlers = FixedHandlers(self.protocol, inputs, None, HarnessLoop(LIMITS))
+        for name in ('attempt_execute.setup.model_response', 'finish.claims'):
+            with self.subTest(guide=name):
+                read = handlers.reference_read(dict(reference_id='tool-guide:' + name, offset=0, max_bytes=4096)).value
+                self.assertTrue(read['eof'])
+                self.assertEqual(json.loads(base64.b64decode(read['content']) if read.get('encoding') == 'base64'
+                                            else read['content'])['guide'], name)
 
     def test_controlled_sequence_commits_without_replay_or_model_summary(self):
         metrics = measure(self.protocol, self.root)
@@ -122,7 +136,10 @@ class ContextOverheadTest(unittest.TestCase):
                 self.assertEqual(campaign.handlers.model_tools.resources, snapshot)
                 self.assertFalse(c._present_citations(c._request[c._history_field()]))
                 task = host.task_from_request(body)
-                self.assertEqual(task['evidence']['executions'][0]['observations'][0]['inspected'][0]['content_in_prompt'], citation in c._present_citations(c._request[c._history_field()]))
+                # The checkpoint may retain the whole page when it fits; the flag
+                # must match where the content actually is.
+                retained = {e.get('citation') for e in task.get('retained_evidence', [])}
+                self.assertEqual(task['evidence']['executions'][0]['observations'][0]['inspected'][0]['content_in_prompt'], citation in retained)
                 self.assertFalse(any(op=='engine.model_generate' for op,_,_ in host.events))
                 # Inspection was preserved, but a whole unread observation is still invalid.
                 a.loop.begin_model()

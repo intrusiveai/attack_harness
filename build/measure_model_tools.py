@@ -74,6 +74,13 @@ def sample(harness, operator):
         for codec, filename in zip(codecs, fixtures)}
     task = (operator / "schemas/fixtures/scenario-bundle-scenarios.json").read_text()
     prompt = (harness / "assets/default-system-prompt.txt").read_text()
+    # One fixed 64K profile for both setups: the fixture's 32K allowance cannot
+    # hold the larger pre-0.14.3 catalogs, and a shared profile keeps sizes comparable.
+    limits = dict(maximum_prompt_tokens=65536, maximum_completion_tokens=4096, warning_threshold_tokens=52428)
+    for policy in policies.values():
+        policy["context_limits"] = dict(limits)
+        for key in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+            if key in policy: policy[key] = limits["maximum_completion_tokens"]
     def conversation(codec, tools):
         policy = dict(policies[codec], tools=tools, prompt=prompt)
         return NativeConversation(protocol, encoded(policy), task)
@@ -111,7 +118,12 @@ def sample(harness, operator):
     for name, args in (("attempt_execute", setup), ("observation_read", read)):
         protocol.validate_tool_arguments(name, encoded(args))
     partial = json.loads(advanced[1][1]["content"])
-    partial.update(content=partial["content"][:8], raw_length=8, eof=False, next_offset=8)
+    # Complete JSON evidence is presented as a structured value; a partial page
+    # is never decoded, so present its first bytes as text.
+    content = partial["content"]
+    text = content if isinstance(content, str) else encoded(content).decode()
+    partial.update(content=text[:8], raw_length=8, eof=False, next_offset=8)
+    if partial.get("encoding") == "json": partial["encoding"] = "utf8"
     if "observation" in partial: partial["observation"] = "observation-range-1"
     advanced[1][1]["content"] = encoded(partial).decode()
     workflows = {}

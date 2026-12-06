@@ -346,8 +346,11 @@ class NativeConversation:
         size = self._input_bytes(raw)
         estimate = self._estimated_tokens(raw)
         growth_bytes = max(0, size - self._last_bytes) if self._budget else 0
-        growth_tokens = max(self._context_limits['maximum_completion_tokens'],
-                            math.ceil(growth_bytes * max(0.5, estimate / max(1, size))))
+        # Expect the next exchange to resemble the latest one. Reserving the
+        # whole completion allowance renews after every exchange when that
+        # allowance is a large share of the prompt allowance; each request is
+        # measured again before it is sent, so a larger exchange renews then.
+        growth_tokens = math.ceil(growth_bytes * max(0.5, estimate / max(1, size)))
         # Private codec options are not part of the public startup policy.
         # Operator bounds their source JSON at 64 KiB; allow Go escaping too.
         # This is request framing headroom, not a discretionary history threshold.

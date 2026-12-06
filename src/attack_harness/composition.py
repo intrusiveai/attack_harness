@@ -154,6 +154,9 @@ def build_task(inputs, *, active_scenario=None):
         ) from None
 
 
+TARGET_ACTIONS = ('attempt_execute', 'snapshot_request', 'restore_request', 'injection_delete')
+
+
 class ScenarioDelivery:
     """Withhold unloaded scenarios until a subsequent model turn sees all requirements."""
 
@@ -163,6 +166,7 @@ class ScenarioDelivery:
         self.visits = {}
         self.navigation = []
         self.handoffs = {}
+        self.current_handoffs = set()  # Scopes with no target action since their handoff.
         self.handoff_rejection = None
         self.response_task = conversation.task
         self.response_generation = conversation.task_generation
@@ -208,10 +212,24 @@ class ScenarioDelivery:
                 if entry['model_turn'] == self.loop.snapshot()['model_turns']:
                     entry['cancelled'] = 'handoff-rejected'
 
-    def accept_handoff(self, record, arguments, *, host_rejection=None):
+    def _handoff_scope(self):
         active = json.loads(self.response_task)['active_scenario']
-        key = (self.handoff_rejection['scenario_id'] if self.handoff_rejection else
-               active['scenario_id'] if active else None)
+        return (self.handoff_rejection['scenario_id'] if self.handoff_rejection else
+                active['scenario_id'] if active else None)
+
+    def handoff_is_current(self):
+        """Whether this response's scope already has a handoff no target action has outdated."""
+        return self._handoff_scope() in self.current_handoffs
+
+    def note_call(self, name, outcome):
+        """A target action that ran outdates the delivered scenario's handoff."""
+        if name in TARGET_ACTIONS and outcome not in ('invalid', 'preflight-rejected'):
+            active = json.loads(self.response_task)['active_scenario']
+            self.current_handoffs.discard(active['scenario_id'] if active else None)
+
+    def accept_handoff(self, record, arguments, *, host_rejection=None):
+        key = self._handoff_scope()
+        self.current_handoffs.add(key)
         self.handoffs[key] = dict(scenario_id=key, record=record,
             model_turn=self.loop.snapshot()['model_turns'], submitted=deepcopy(arguments),
             **({'retention': 'harness-only', 'host_rejection': deepcopy(host_rejection)} if host_rejection else {}))
@@ -281,11 +299,19 @@ class ScenarioDelivery:
             guidance=('Use record_progress for a checkpoint handoff: summary states requirements assessed, '
                 'findings and unresolved obligations; decision states the next step or revisit purpose. Supply existing '
                 'attempts/observations/records fields for validated references. Carry forward unresolved work when '
-                'replacing a handoff. Submit the record before scenario selection; independent calls may share a response. '
+                'replacing a handoff. Before selecting another scenario, submit a record if target actions ran since '
+                'the active scenario\'s last accepted handoff; independent calls may share a response. '
                 'Keep complete arguments within maximum_argument_bytes. Oversized handoffs are rejected, never cut. '
                 'A harness-only handoff has no accepted historical-record handle. Public commentary is not a handoff. '
                 'Handoffs do not establish success or change requirements. Missing handoffs mean no assessment supplied. '
                 'Repeated navigation is not progress; finish honestly when review adds nothing.'))
+        current = self.handoffs.get(active['scenario_id']) if active else None
+        if current and active['scenario_id'] in self.current_handoffs and not self.handoff_rejection:
+            task['continuity']['active_handoff'] = dict(record=current['record'] or 'harness-only',
+                decision=current['submitted'].get('decision'),
+                next=('This handoff already covers the active scenario: no target action has run since it was '
+                      'accepted. Do not submit another progress record. Act on its decision: select the next '
+                      'scenario with scenario_select, or finish with an honest assessment.'))
         if self.handoff_rejection:
             task['checkpoint_handoff_rejection'] = deepcopy(self.handoff_rejection)
         if any(facts.values()):

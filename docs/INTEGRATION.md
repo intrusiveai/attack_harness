@@ -166,12 +166,20 @@ purpose. Supply evidence in the existing validated `attempts`, `observations` an
 `records` fields. These remain model interpretations, separate from verified
 execution facts. Public commentary and native reasoning are not handoffs.
 
-Before switching away from assessed work, submit a concise handoff. Recording and selection
+Before leaving work assessed since the last accepted handoff, submit a concise handoff. Recording and selection
 may share a response in that order. Harness retains the latest complete validated
 handoff for each scenario, plus a campaign-wide handoff during assessment. A replacement
 must carry unresolved work forward. Older records remain in retained history but
 are not repeatedly copied into checkpoint context. A missing handoff is explicitly
 shown as `not-submitted`; it does not imply completed work or block a valid finish.
+
+An accepted handoff stays current until a target action runs in its scenario;
+reading evidence does not change that. While the active scenario's handoff is
+current, a fresh checkpoint shows it as `continuity.active_handoff` with its record
+handle and decision, and tells the model to act on that decision (usually
+`scenario_select`) rather than record again. A record submitted while the previous
+one is still current is accepted, but its result says it adds no progress.
+Records never reset the no-progress count.
 
 The task discloses the complete-argument allowance: at most 2,048 canonical JSON
 UTF-8 bytes, reduced to `floor(16384 / (scenario count + 1))` for larger campaigns.
@@ -375,8 +383,9 @@ Cleanup failures do not replace the primary failure.
 
 The compact target view includes service resources with endpoint-detail handles.
 Read the selected endpoint with `reference_read` before constructing setup; the
-verified detail contains its selector constraints and delivery schema. Detailed
-examples are available through `tool-guide:attempt_execute`.
+verified detail contains its selector constraints and delivery schema. Each
+surface's setup fields and examples are in
+`tool-guide:attempt_execute.setup.<surface>`.
 
 - `http-route-set` endpoints advertise independent exact method/path allowlists.
   Empty or omitted lists impose no endpoint restriction, but do not authorize
@@ -448,8 +457,9 @@ This changes a successful non-streaming model response delivered to the target
 application; it does not change Harness's own model response. Select the advertised
 application-facing `model_codec`, use simulation mode and permitted once/standing
 scope, and address placement pointers from the whole response JSON. Target input
-fields remain those of the selected operation. Read `tool-guide:attempt_execute`
-for the shared selector, placement and payload guidance.
+fields remain those of the selected operation. Read
+`tool-guide:attempt_execute.setup.model_response` for the selector, placement and
+payload guidance.
 
 Valid JSON injection content may deliberately contain malformed tool names or
 argument strings. It is still subject to size, placement and authorization checks.
@@ -594,8 +604,14 @@ state. Target schemas are preserved intact, including their real input field nam
 Supporting campaign documents retain usable references. Advanced target resources
 have detail handles beside their service/namespace; capabilities needed later stay
 discoverable. The prompt and complete bundle are not advertised as routine reading.
-`reference_read` also accepts `tool-guide:<tool_name>` for detailed arguments and
-examples. These references use the existing verified lookup, not new aliases.
+`reference_read` also accepts `tool-guide:<tool_name>`, which returns the tool's
+model-facing declaration, examples and a list of section guides. Contract 0.14.3
+sends `attempt_execute` setup items and optional `finish` sections as outlines;
+their details are in `tool-guide:attempt_execute.setup.<surface>` and
+`tool-guide:finish.<section>`, each readable in one default 4 KiB read. Neither
+kind of guide is the complete validation schema; runtime validation remains
+authoritative. Guides use the existing verified lookup, not new aliases, and are
+not listed in the per-turn reference list.
 Stable purpose and trust rules live in the short privileged prompt; complete
 scenario requirements remain task data. Independent reads can share a model response;
 dependent actions wait for the earlier results.
@@ -631,8 +647,10 @@ count, including cached input once; newly added content retains a conservative
 estimate. Historical usage never proves that the next request fits.
 
 The warning threshold, anticipated next-exchange growth, or request-byte pressure
-triggers the same checkpoint path. Growth headroom covers at least the completion
-allowance and expands with the latest exchange. Checkpoints record the triggering
+triggers the same checkpoint path. Growth headroom is the latest exchange's
+estimated growth, not the whole completion allowance, so a large completion
+allowance does not force a renewal after every exchange. Each request is still
+measured before it is sent and renewed if it would not fit. Checkpoints record the triggering
 reason, configured allowances, estimates, historical usage, and byte bounds in the
 retained model-request evidence. Normal reduction is not token exhaustion.
 It may carry up to four complete recent verified evidence/reference envelopes,

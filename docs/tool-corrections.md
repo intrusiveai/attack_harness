@@ -25,11 +25,12 @@ scenario-delivery checks and all execution restrictions. Tool-looking prose
 remains text.
 
 The model corrects the identified field, preserves valid request parts, and uses
-returned handles exactly. It reads `tool-guide:<name>` when necessary. It must not
+returned handles exactly. It reads `tool-guide:<name>`, or a section guide that
+guide lists, when necessary. It must not
 repeat an unchanged rejected call or replay completed operations to fix an
 assessment. Claims' uncertainty strings reference declared labels; explanatory
-prose belongs in the uncertainty's `description`. Full examples and valid enum
-values are in `tool-guide:finish`.
+prose belongs in the uncertainty's `description`. Examples and valid enum values are
+in `tool-guide:finish` and the section guides it lists.
 
 Observation reads return separate readable and inspected-citation handles. Follow
 `continuation.arguments` to read more; cite only inspected bytes. Reference reads

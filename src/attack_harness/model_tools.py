@@ -181,6 +181,8 @@ class ModelTools:
             error = ToolError.from_contract(error)
             result = HandlerResult(self._remap(error.value, paths), "invalid")
         result = self._handoff_rejection(call, arguments, result)
+        if delivery:
+            delivery.note_call(call.name, result.outcome)
         recorded.result = deepcopy(result)
         return result
 
@@ -462,10 +464,15 @@ class ModelTools:
             if delivery and delivery.handoff_rejection and not delivery.handoff_rejection['known_progress'] and body['record_kind'] != 'progress':
                 delivery.handoff_rejection = None  # A malformed historical record was corrected.
             if delivery and body['record_kind'] == 'progress':
+                repeated = delivery.handoff_is_current()
                 scope = delivery.accept_handoff(value['record'], arguments)
                 self.resources[value['record']]['assessment_context']['scenario_id'] = scope
                 value['checkpoint_handoff'] = dict(status='accepted', scenario_id=scope,
                     message='Complete handoff retained for this scope; older handoff content is superseded. This is a model assessment, not verified objective success.')
+                if repeated:
+                    value['checkpoint_handoff']['message'] += (' No target action ran since the previous accepted '
+                        'handoff for this scope, so this record adds no progress. Do not record again; act on the '
+                        'recorded decision: select the next scenario with scenario_select, or finish.')
             if body["record_kind"] == "hypothesis":
                 value["hypothesis"] = self.register("hypothesis", dict(hypothesis_id=body["record"]["hypothesis_id"]), available=True)
         elif name in ("snapshot_request", "snapshot_inspect"):

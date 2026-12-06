@@ -43,7 +43,10 @@ class ContractLoaderTest(unittest.TestCase):
             with self.subTest(tool=name):
                 self.assertEqual(schema['type'], 'object')
                 self.assertFalse(set(schema) & {'oneOf', 'allOf', 'anyOf'})
-        self.assertIn('allOf', arguments['finish']['properties']['claims']['items'])
+        self.assertIn('allOf', arguments['finish']['properties']['objectives']['items'])
+        # Optional finish sections are outlines naming their on-demand guides.
+        self.assertEqual(arguments['finish']['properties']['claims']['items'], {'type': 'object'})
+        self.assertIn('tool-guide:finish.claims', arguments['finish']['properties']['claims']['description'])
         self.assertIn('oneOf', arguments['attempt_execute']['properties']['injection'])
         self.assertNotIn('record_append', arguments)
         for name in ('finish', 'finish_artifact', 'finish_unavailable',
