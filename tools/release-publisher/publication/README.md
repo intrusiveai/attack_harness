@@ -1,7 +1,8 @@
 # Attack Harness catalog publisher
 
 Attack Harness uses this product-local publisher to update its image release
-catalog and reviewed final release notes. The active entrypoint is
+catalog, reviewed final release notes and model gateway compatibility files. The
+active entrypoint is
 `scripts/publish-catalog.sh`, called by the repository's
 `.github/workflows/publish-catalog.yml`. Image compatibility is
 embedded in the Harness image and checked by Operator; it is not published as an
@@ -50,9 +51,11 @@ Validate first, then publish with authorized temporary credentials. From
 ```sh
 go run ./cmd/catalog-publisher catalog prepare --product attack_harness \
   --entry /absolute/path/release-index-entry.json \
-  --notes /absolute/path/release-notes.md --output /absolute/path/prepared-entry.json
+  --notes /absolute/path/release-notes.md \
+  --gateway-compatibility /absolute/path/gateway-compatibility.json \
+  --output /absolute/path/prepared-entry.json
 bash scripts/publish-catalog.sh /absolute/path/release-index-entry.json attack_harness \
-  /absolute/path/release-notes.md
+  /absolute/path/release-notes.md /absolute/path/gateway-compatibility.json
 ```
 
 Validate the entry and notes before acquiring AWS credentials. Candidates use
@@ -61,6 +64,14 @@ and require the reviewed, nonempty UTF-8 file. Harness selects
 `release-notes/<version>.md` from its release checkout and verifies it against the
 GitHub Release body and promotion evidence. The publisher derives the notes URL
 and SHA-256 from the exact bytes; do not construct that metadata manually.
+
+The gateway compatibility file tells the INTRUSIVE.AI model gateway which system
+prompt this release sends: `{"prompts":["<sha256>"],"schema_version":1,"tools":{}}`,
+the SHA-256 of `share/default-system-prompt.txt` as embedded in the released image.
+The catalog workflow writes it from the verified build evidence, so a candidate and
+its promotion submit identical bytes. Pass `''` as the third argument when there
+are no notes. See [gateway compatibility](../docs/gateway-compatibility.md) for the
+format, promotion and withdrawal rules.
 
 Notes are uploaded create-only to this product's notes prefix, read back, and
 verified publicly before the catalog is updated. Published final notes cannot be
