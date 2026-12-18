@@ -207,6 +207,8 @@ def inspect(archive, platform, contract_lock):
             "predicate_types":sorted(predicates),
         },
         "contract":lock["package"],
+        # Verified above against the image's own share/default-system-prompt.txt bytes.
+        "prompt":embedded["prompt"],
         "compatibility":{
             "path":"/" + COMPATIBILITY_PATH,
             "size_bytes":len(compatibility_raw),

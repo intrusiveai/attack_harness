@@ -314,6 +314,12 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.assertEqual(final_entry, final)
         self.assertEqual(candidate_entry["digest"], final_entry["digest"])
         self.assertEqual(candidate_entry["contract_package_version"], final_entry["contract_package_version"])
+        # The model gateway file names the prompt the image ships, identically on promotion.
+        gateway = release.catalog_context(self.github, self.registry, tag, SOURCE, self.directory)["gateway_json"]
+        self.assertEqual(json.loads(gateway), {"prompts": [release.digest(b"test prompt")[7:]],
+                                               "schema_version": 1, "tools": {}})
+        self.assertEqual(release.catalog_context(self.github, self.registry, "v1.2.3", SOURCE, self.directory,
+                                                 notes_root=self.directory)["gateway_json"], gateway)
         self.assertEqual(self.github.dispatches[-1], {"workflow": "publish-catalog.yml", "ref": "v1.2.3"})
         with self.assertRaisesRegex(ValueError, "frozen"):
             self.publish("124.1")
@@ -333,8 +339,12 @@ class CandidateWorkflowTest(unittest.TestCase):
         tag = "v1.2.3-candidate.123.1"
         entry = self.directory / "entry.json"
         catalog = self.directory / "catalog.json"
-        entry.write_text(release.catalog_context(
-            self.github, self.registry, tag, SOURCE, self.directory)["entry_json"])
+        gateway = self.directory / "gateway-compatibility.json"
+        context = release.catalog_context(self.github, self.registry, tag, SOURCE, self.directory)
+        entry.write_text(context["entry_json"])
+        gateway.write_text(context["gateway_json"] + "\n")  # as the workflow writes it
+        run("catalog-publisher", "catalog", "prepare", "--product", "attack_harness",
+            "--entry", entry, "--gateway-compatibility", gateway, "--output", entry)
         run("catalog-publisher", "catalog", "merge", "--product", "attack_harness",
             "--entry", entry, "--output", catalog)
         candidate = json.loads(catalog.read_bytes())["releases"][0]
@@ -342,10 +352,12 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.assertEqual(candidate["contract_package_version"],
                          json.loads(Path("build/contract-lock.json").read_bytes())["package"]["package_version"])
         release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
-        entry.write_text(release.catalog_context(
-            self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)["entry_json"])
+        context = release.catalog_context(
+            self.github, self.registry, "v1.2.3", SOURCE, self.directory, notes_root=self.directory)
+        entry.write_text(context["entry_json"])
+        gateway.write_text(context["gateway_json"] + "\n")
         run("catalog-publisher", "catalog", "prepare", "--product", "attack_harness",
-            "--entry", entry, "--notes", self.notes, "--output", entry)
+            "--entry", entry, "--notes", self.notes, "--gateway-compatibility", gateway, "--output", entry)
         run("catalog-publisher", "catalog", "merge", "--product", "attack_harness",
             "--entry", entry, "--current", catalog, "--output", catalog)
         final, retained_candidate = json.loads(catalog.read_bytes())["releases"]
@@ -359,6 +371,11 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.assertEqual(final["release_notes"], {
             "url": f"/docs/release-notes/attack_harness/v1.2.3/{notes_hash}.txt",
             "sha256": notes_hash})
+        gateway_hash = release.digest(gateway.read_bytes())[7:]
+        self.assertEqual(final["gateway_compatibility"], {
+            "url": f"/docs/gateway-compatibility/attack_harness/v1.2.3/{gateway_hash}.json",
+            "sha256": gateway_hash})
+        self.assertEqual(candidate["gateway_compatibility"]["sha256"], gateway_hash)
 
     def test_reviewed_notes_are_exact_github_body_and_catalog_input(self):
         self.notes.write_bytes("# Changes\r\n\r\nMore useful diagnostics — no migration needed.\r\n".encode())
@@ -470,6 +487,25 @@ class CandidateWorkflowTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "platform contracts differ"):
                 self.publish()
         self.assertEqual(self.registry.copies, [])
+
+    def test_platforms_with_different_prompts_never_upload(self):
+        reports, files = release.check_reports(self.directory)
+        reports[1]["prompt"] = {"size_bytes": 5, "digest": "sha256:" + "f" * 64}
+        with patch.object(release, "check_reports", return_value=(reports, files)):
+            with self.assertRaisesRegex(ValueError, "one identical system prompt"):
+                self.publish()
+        self.assertEqual(self.registry.copies, [])
+        self.assertEqual(self.github.releases, {})
+
+    def test_catalog_without_prompt_evidence_publishes_nothing(self):
+        self.publish()
+        tag = "v1.2.3-candidate.123.1"
+        evidence = json.loads(self.github.releases[tag]["body"].removeprefix(release.MARKER + "\n"))
+        for platform in evidence["platforms"]:
+            del platform["prompt"]
+        self.github.releases[tag]["body"] = release.MARKER + "\n" + json.dumps(evidence)
+        with self.assertRaisesRegex(ValueError, "rebuild the candidate"):
+            release.catalog_context(self.github, self.registry, tag, SOURCE, self.directory)
 
     def test_build_report_contract_must_describe_the_image(self):
         for platform in release.PLATFORMS:
