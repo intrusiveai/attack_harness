@@ -235,6 +235,23 @@ def contract_version(platforms):
     return pins[0][0]
 
 
+def gateway_compatibility(platforms):
+    """The model gateway file: the SHA-256 of the system prompt the image ships.
+
+    The digest is the one each platform's build inspection verified against the
+    image's own share/default-system-prompt.txt, so a candidate and its
+    promotion produce the same bytes.
+    """
+    digests = {p.get("prompt", {}).get("digest") for p in platforms}
+    if len(platforms) != 2 or len(digests) != 1:
+        raise ValueError("platform images must ship one identical system prompt; found " + repr(sorted(map(str, digests))))
+    prompt = digests.pop()
+    if not isinstance(prompt, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", prompt):
+        raise ValueError("build evidence lacks the shipped system prompt's SHA-256; rebuild the candidate")
+    return json.dumps({"prompts": [prompt.removeprefix("sha256:")], "schema_version": 1, "tools": {}},
+                      sort_keys=True, separators=(",", ":"))
+
+
 def catalog_entry(version, image_digest, contract_package_version, promoted=False):
     return {"version": version, "latest": True, "image": IMAGE + ":" + version,
             "tags": ["release"] if promoted else ["rc"], "digest": image_digest,
@@ -251,6 +268,7 @@ def publish(github, registry, directory, branch, source, run_id, gate_status):
         raise ValueError("version has been frozen for promotion; use a new candidate version")
     reports, files = check_reports(directory)
     package_version = contract_version(reports)
+    gateway_compatibility(reports)
     tag = version + "-candidate." + run_id
     references = []
     for report in reports:
@@ -271,7 +289,7 @@ def publish(github, registry, directory, branch, source, run_id, gate_status):
                 "qa_pending": QA_PENDING,
                 "build_run_id": run_id.split(".")[0], "build_run_attempt": run_id.split(".")[1],
                 "platforms": [{"platform": r["platform"], **r["oci"],
-                               "contract": r["contract"],
+                               "contract": r["contract"], "prompt": r["prompt"],
                                "compatibility": r["compatibility"]} for r in reports]}
     handoff, record = directory / "release-index-entry.json", directory / "candidate.json"
     # Catalog immutable candidate versions so delayed publication cannot replace
@@ -406,7 +424,8 @@ def catalog_context(github, registry, tag, source, directory, notes_root=Path(".
         raise ValueError("catalog entry differs from the released image identity or lifecycle stage")
     if digest(registry.raw(entry["image"])) != entry["digest"]:
         raise ValueError("public image tag differs from the catalog digest")
-    return {"entry_json": json.dumps(entry, separators=(",", ":")), "notes_file": notes_file}
+    return {"entry_json": json.dumps(entry, separators=(",", ":")), "notes_file": notes_file,
+            "gateway_json": gateway_compatibility(evidence["platforms"])}
 
 
 def verify_candidate_build(github, tag, source, evidence):
