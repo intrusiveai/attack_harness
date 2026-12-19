@@ -12,9 +12,9 @@ import (
 	"github.com/intrusiveai/operator_sandbox/internal/preparation"
 )
 
-// Called by the overlay of Operator's authoritative all-surfaces launch fixture.
-// Reuse its verified capability/profile inputs without redefining the contract.
-func runAllInjectionSurfacesHarness(t *testing.T, in preparation.Input, surfaces []string) {
+// Reuses Operator's all-surfaces launch fixture without redefining the contract.
+func TestHarnessAllInjectionSurfacesProcess(t *testing.T) {
+	in, surfaces := allSurfacesInput(t)
 	for _, transport := range []string{"fifo", "spool"} {
 		for _, maximum := range []int64{32768, 65536} {
 			t.Run(fmt.Sprintf("%s/%d", transport, maximum), func(t *testing.T) {

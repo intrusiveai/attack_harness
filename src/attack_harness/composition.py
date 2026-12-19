@@ -212,10 +212,13 @@ class ScenarioDelivery:
                 if entry['model_turn'] == self.loop.snapshot()['model_turns']:
                     entry['cancelled'] = 'handoff-rejected'
 
-    def _handoff_scope(self):
+    def response_scenario(self):
+        """The scenario the latest reply was asked about, or None."""
         active = json.loads(self.response_task)['active_scenario']
-        return (self.handoff_rejection['scenario_id'] if self.handoff_rejection else
-                active['scenario_id'] if active else None)
+        return active['scenario_id'] if active else None
+
+    def _handoff_scope(self):
+        return self.handoff_rejection['scenario_id'] if self.handoff_rejection else self.response_scenario()
 
     def handoff_is_current(self):
         """Whether this response's scope already has a handoff no target action has outdated."""
@@ -415,5 +418,6 @@ def compose_campaign(protocol,session,*,clock=lambda:int(time.monotonic()*1000))
     conversation.task_context = lambda task, citations: scenario_delivery.task_context(
         task, handlers.model_tools.context_facts(citations), assessment=conversation._assessment_phase)
     conversation.finalization_task = lambda: build_task(inputs)
+    conversation.response_scenario = scenario_delivery.response_scenario
     adaptive=AdaptiveHarness(protocol,client,loop,dispatcher,conversation,finalizer,limits=admission["limits"]["harness"])
     return Campaign(adaptive,handlers,attempts,finalizer)

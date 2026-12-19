@@ -686,7 +686,9 @@ ends further generation, including retries with a smaller request. Actual exhaus
 is reported separately from a denied reservation and from context pressure.
 A finish already present in the last valid response can still be accepted; otherwise
 Harness uses bounded unavailable finalization. Prior recoverable errors stay separate
-history. See [model accounting](MODEL_RELAY.md) for fields and dispositions.
+history. See [model accounting](MODEL_RELAY.md) for fields and dispositions, and
+[replies a campaign cannot use](MODEL_RELAY.md#replies-a-campaign-cannot-use) for
+cut-off, refused and filtered replies and conversations too long for the model.
 
 During repair, the new checkpoint includes the exact rejected submission (including
 duplicate JSON keys) and its correction. Later rejections are appended as native
