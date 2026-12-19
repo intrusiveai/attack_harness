@@ -61,6 +61,36 @@ def disposition(codec, response):
         raise ContractError('Provider response lacks fields needed to interpret its completion; no tools were dispatched.') from None
 
 
+def completion_state(codec, response):
+    """Return the provider's own stop value for a reply, or ''."""
+    if codec == 'openai-chat-text-tools-v1':
+        value = response['choices'][0]['finish_reason']
+    elif codec == 'openai-responses-text-tools-v1':
+        value = (response.get('incomplete_details') or {}).get('reason') or response['status']
+    elif codec == 'gemini-text-tools-v1':
+        value = (response.get('promptFeedback', {}).get('blockReason') or
+                 response['candidates'][0]['finishReason'])
+    else:
+        value = response.get('stop_reason', response.get('stopReason'))
+    return value if type(value) is str and len(value) <= 256 else ''
+
+
+def reached_length_limit(state):
+    """Other incomplete states must not be blamed on the reply length limit."""
+    return state in ('length', 'max_tokens', 'MAX_TOKENS', 'max_output_tokens')
+
+
+def refusal_text(codec, response):
+    """Return the provider's separate refusal wording, or '' when it has none."""
+    if codec == 'openai-chat-text-tools-v1':
+        values = [response['choices'][0]['message'].get('refusal')]
+    elif codec == 'openai-responses-text-tools-v1':
+        values = [p.get('refusal') for v in response['output'] for p in v.get('content') or [] if p.get('type') == 'refusal']
+    else:
+        values = [(response.get('stop_details') or {}).get('explanation')]
+    return '\n'.join(v for v in values if type(v) is str and v)
+
+
 def continuation(codec, response, calls, results):
     """Preserve native content, including opaque reasoning and future annotations."""
     if codec == 'openai-chat-text-tools-v1':

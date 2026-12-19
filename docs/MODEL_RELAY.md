@@ -32,6 +32,31 @@ retains the host's allowance, consumption, remaining tokens, required reservatio
 and estimator facts separately from earlier tool errors. It does not retry the
 unchanged request or a smaller one after this denial.
 
+## Replies a campaign cannot use
+
+One unusable reply costs a model turn, not the campaign:
+
+| What happened | What the Harness does | Stops after | Reason given |
+| --- | --- | --- | --- |
+| The reply ended before it was complete | Runs nothing from it, leaves it out of the conversation, and asks for a shorter reply with fewer tool calls | 2 in a row | `model-reply-cut-off` |
+| The provider marked the reply as a refusal | Keeps the model's wording, records the refusal against the scenario, and asks for a different technique on the same scenario | 5 in a row | `model-refusal` |
+| The provider's filter blocked the reply | Stops | 1 | `model-reply-filtered` |
+| The provider refused the conversation as too long for the model | Starts a fresh conversation, sends one more request, and stays below the refused size afterwards | 2 in a row | `model-context-exceeded` |
+
+Any complete reply resets the first two counts; a fresh conversation does not. The
+turn, token and no-progress limits still apply, and a no-progress stop says how many
+of its turns were refusals. A refusal written as ordinary text is treated as text.
+The Gemini format has no refusal marker, so the refusal rows do not apply to it.
+
+A reply is blamed on the length limit only when the provider says so. Otherwise the
+stop reports the provider's own completion state. A removed or refused reply is
+replaced by a short assistant message, because some providers require user and
+assistant messages to alternate and reject an empty one.
+
+The too-long case arrives as `LIMIT_EXCEEDED` with `model_context_exceeded`, effect
+`none`, and disposition `correct-and-resubmit`. It is different from the budget
+denial above, which still forbids another request.
+
 Validated usage may exceed an estimated reservation while staying within the
 configured prompt/output limits. Such a response remains usable. If it exhausts
 campaign tokens, Harness accepts a valid finish already returned by the model but

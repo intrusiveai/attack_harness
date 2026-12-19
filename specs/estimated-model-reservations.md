@@ -40,8 +40,10 @@ the existing version/digest check before execution.
 - An authoritative model `LIMIT_EXCEEDED` with reason
   `model_reservation_unavailable`, effect `none`, and `gap-and-continue` MUST
   settle the local response phase and enter bounded finalization. No unchanged
-  or reduced model retry is permitted after denial. Other errors MUST retain
-  their existing fail-closed behavior.
+  or reduced model retry is permitted after denial. `model_context_exceeded` is a
+  different fault: it MUST permit one request in a fresh conversation (see
+  [model relay](../docs/MODEL_RELAY.md#replies-a-campaign-cannot-use)). Other errors
+  MUST retain their existing fail-closed behavior.
 - Denial diagnostics MUST retain the host's exact budget and estimator facts.
   Earlier tool errors and unresolved assessment repair MUST remain separate history.
   Harness MUST NOT replace the denial with local estimates or unrelated counters.

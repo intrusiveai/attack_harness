@@ -39,7 +39,8 @@ class NativeBatch:
                       response["output"]["message"]["content"] if "text" in item]
         elif self.codec_id == "gemini-text-tools-v1":
             values = [item["text"] for item in
-                      response["candidates"][0]["content"]["parts"] if "text" in item and not item.get("thought")]
+                      response["candidates"][0].get("content", {}).get("parts", [])
+                      if "text" in item and not item.get("thought")]
         else:
             raise ContractError("unsupported model codec")
         require(all(value is None or type(value) is str for value in values))
@@ -59,12 +60,23 @@ class NativeBatch:
         except (KeyError, IndexError, TypeError, AttributeError):
             raise ContractError("Provider response lacks usable text for continuation; no tools were dispatched.") from None
 
+    def _response(self):
+        return decode(self.result_raw, ORDINARY_LIMIT)["response"]
+
+    def completion_state(self):
+        return native_model.completion_state(self.codec_id, self._response())
+
+    def refusal_text(self):
+        """What the model said when it declined; some providers send nothing."""
+        return (native_model.refusal_text(self.codec_id, self._response()) or self.public_text()
+                or "I declined that request.")
+
     def continuation(self, results):
         require(type(results) is list and len(results) == len(self.calls)
                 and all(type(result) is ToolResult for result in results))
         require(all(result.call_id == call.call_id
                     for call, result in zip(self.calls, results)))
-        return native_model.continuation(self.codec_id, decode(self.result_raw, ORDINARY_LIMIT)["response"], self.calls, results)
+        return native_model.continuation(self.codec_id, self._response(), self.calls, results)
 
 
 def _object(value):

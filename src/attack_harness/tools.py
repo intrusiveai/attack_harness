@@ -225,8 +225,17 @@ class Dispatcher:
             self.client.request("engine.diagnostic_report", report,
                                 operation_id=self.client.operation_id("diagnostic-report"))
 
+    def report_refusal(self, facts):
+        """Record a declined request as history; it is not the campaign's failure."""
+        if self.client is not None:
+            self.client.request("engine.diagnostic_report", {"diagnostic": {
+                "source": "harness-local", "stage": "model", "reason": "model_refusal",
+                "message": "The model declined a request. The campaign continues without it.",
+                "execution_occurred": "no", "resubmission_safe": False, "facts": facts,
+            }}, operation_id=self.client.operation_id("diagnostic-report"))
+
     def report_stopping(self, condition, observed=None, limit=None, budget=None, now=None,
-                        *, model_budget=None, model_facts=None, context_failure=None):
+                        *, model_budget=None, model_facts=None, context_failure=None, message=None, facts=None):
         previous = None  # Earlier rejections remain separate retained events, never the stopping cause.
         report = dict(previous or {
             "diagnostic": local_error(ContractError("Harness exploration stopped.",
@@ -248,13 +257,15 @@ class Dispatcher:
                 'execution_occurred': 'no', 'resubmission_safe': False,
                 'facts': deepcopy(model_facts),
             }}
-        elif condition in ('no-progress-limit', 'invalid-call-limit'):
+        elif message is not None or condition in ('no-progress-limit', 'invalid-call-limit'):
             report = {'diagnostic': {
                 'source':'harness-local','stage':'termination','reason':condition.replace('-', '_'),
-                'message':('Invalid tool calls reached the configured limit.' if condition == 'invalid-call-limit'
+                'message':message or ('Invalid tool calls reached the configured limit.' if condition == 'invalid-call-limit'
                     else 'Consecutive turns without recognized progress reached the configured limit.'),
                 'execution_occurred':'no','resubmission_safe':False,
             },'stopping':{'condition':condition,'observed_count':observed,'configured_limit':limit}}
+            if facts:
+                report['diagnostic']['facts'] = deepcopy(facts)
         elif condition in ('context-limit', 'model-turn-limit'):
             report = {'diagnostic': {
                 'source': 'harness-local', 'stage': 'termination',

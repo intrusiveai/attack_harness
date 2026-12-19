@@ -201,6 +201,20 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(json.loads(transport.sent[0][1])["timeout_ms"],750)
         self.assertEqual(len(transport.sent),1)
 
+    def test_supplied_model_timeout_is_used_as_given(self):
+        clock = Clock()
+        transport = FakeTransport(self.protocol)
+        admission = self.admission()
+        admission["operation_timeouts_ms"]["engine.model_generate"] = 900000
+        client = OrdinaryClient(self.protocol, transport, admission, clock=clock, idle=lambda: clock.advance(1))
+        started = clock()
+        with self.assertRaises(RuntimeStopped) as caught:
+            client.request("engine.model_generate", {"purpose": "generation", "conversation": [
+                {"role": "user", "content": "Continue."}]}, operation_id="slow-model")
+        self.assertEqual(caught.exception.reason, "deadline-exceeded")
+        self.assertEqual(json.loads(transport.sent[0][1])["timeout_ms"], 900000)
+        self.assertGreaterEqual(clock() - started, 900)
+
     def test_operating_policy_is_required_before_any_request(self):
         for field in ("size_limits","operation_timeouts_ms"):
             admission=self.admission();del admission[field];transport=FakeTransport(self.protocol)
