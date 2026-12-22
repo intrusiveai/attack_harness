@@ -138,14 +138,43 @@ class ModelToolsTest(unittest.TestCase):
     def test_success_view_is_small_but_uncertain_execution_keeps_recovery_facts(self):
         result = self.execute()
         self.assertEqual(result['status'], 'completed')
-        for key in ('stage', 'invocation_state', 'target_contact', 'retry_disposition', 'cleanup_state'):
+        for key in ('stage', 'target_contact', 'retry_disposition'):
             self.assertNotIn(key, result)
+        # Outcomes the model may need to cite stay visible after a clean success (issue #67).
+        self.assertEqual((result['invocation_state'], result['cleanup_state']), ('succeeded', 'not-needed'))
         retained = self.model.resources[result['execution']]['execution_context']
         self.assertEqual(retained['invocation_state'], 'succeeded')
         uncertain = dict(status='failed', stage='invoke', invocation_state='unknown',
             target_contact='attempted', cleanup_state='failed', retry_disposition='do-not-retry',
             errors=[{'message':'Effect uncertain.'}])
         self.assertEqual(self.model._execution_view(uncertain), uncertain)
+
+    def test_complete_and_partial_feedback_show_the_same_cleanup_outcome(self):
+        """Whether an unrelated oracle verdict was collected must not hide cleanup (issue #67)."""
+        request = self.host.request
+        def oracle_reply(operation, body, *, operation_id):
+            reply = request(operation, body, operation_id=operation_id)
+            if operation == 'engine.attempt_execute':
+                reply.result['cleanup_state'] = 'completed'
+                feedback = reply.result['feedback']
+                feedback['profile'] = 'oracle-assisted'
+                oracle = next(c for c in feedback['categories'] if c['kind'] == 'oracle_outcome')
+                if len(self.host.attempt_ids) == 1:
+                    oracle['state'] = 'available'
+                else:
+                    oracle.update(state='unavailable', reason='Oracle did not answer.')
+                    feedback['collection_state'] = 'partial'
+            return reply
+        self.host.request = oracle_reply
+        complete, partial = self.execute(), self.execute()
+        self.assertNotIn('stage', complete)
+        self.assertIn('stage', partial)
+        outcome = lambda view: (view['invocation_state'], view['cleanup_state'])
+        self.assertEqual(outcome(complete), ('succeeded', 'completed'))
+        self.assertEqual(outcome(complete), outcome(partial))
+        # Later checkpoints use the same views.
+        executions = self.model.context_facts(set())['executions']
+        self.assertEqual([outcome(e) for e in executions], [('succeeded', 'completed')] * 2)
 
     def test_empty_oracle_is_not_a_negative_verdict(self):
         request = self.host.request

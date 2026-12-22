@@ -89,6 +89,7 @@ class ScenarioLoadingTest(unittest.TestCase):
                 self.assertEqual(execution['operation_id'], 'invoke')
                 self.assertEqual(execution['requested_purpose'], 'Test the active scenario requirements.')
                 self.assertEqual(execution['status'], 'completed')
+                self.assertEqual((execution['invocation_state'], execution['cleanup_state']), ('succeeded', 'not-needed'))
                 # This snapshot is taken on revisit; incremental reads did not rewrite its predecessor.
                 self.assertTrue(execution['observations'][0]['inspected'])
                 self.assertEqual(execution['observations'][0]['readable'][0]['handle'], 'observation-1')

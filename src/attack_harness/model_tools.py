@@ -253,7 +253,8 @@ class ModelTools:
                 if execution is not None:
                     # Preserve uncertain effects/retry restrictions rather than
                     # translating every returned result into "task complete".
-                    for key in ('invocation_state', 'target_contact', 'retry_disposition', 'after_restore', 'parent'):
+                    for key in ('invocation_state', 'cleanup_state', 'target_contact', 'retry_disposition',
+                                'after_restore', 'parent'):
                         if key in execution:
                             entry[key] = execution[key]
                     entry['observations'] = execution['observations']
@@ -327,14 +328,15 @@ class ModelTools:
     @staticmethod
     def _execution_view(value):
         value = {k: v for k, v in value.items() if k != "run_revision"}
-        # Compact only confirmed ordinary success. Failed/uncertain executions
-        # retain all facts affecting safe recovery. Canonical results stay retained.
+        # Compact only confirmed ordinary success, dropping recovery-only facts.
+        # Invocation and cleanup outcomes stay visible as citable evidence.
+        # Failed/uncertain executions retain all facts affecting safe recovery.
+        # Canonical results stay retained.
         if (value.get("status") == "completed" and value.get("invocation_state") == "succeeded"
                 and value.get("cleanup_state") in ("completed", "not-needed")
                 and not value.get("errors")
                 and value.get("feedback", {}).get("collection_state", "complete") == "complete"):
-            return {k: v for k, v in value.items() if k not in
-                    ("stage", "invocation_state", "target_contact", "retry_disposition", "cleanup_state")
+            return {k: v for k, v in value.items() if k not in ("stage", "target_contact", "retry_disposition")
                     and v not in ([], {}, "")}
         return value
 
