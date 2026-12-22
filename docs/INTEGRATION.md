@@ -616,10 +616,11 @@ Stable purpose and trust rules live in the short privileged prompt; complete
 scenario requirements remain task data. Independent reads can share a model response;
 dependent actions wait for the earlier results.
 
-Successful invocation feedback presents execution and observation handles plus
-relevant evidence limitations. Failed or uncertain outcomes retain stage, effect,
-and retry distinctions. An empty oracle category means no positive verdict was
-returned, not proof of either attack success or failure. Complete JSON observations
+Successful invocation feedback presents execution and observation handles, the
+invocation and cleanup outcomes, and relevant evidence limitations. Failed or
+uncertain outcomes also retain stage, target contact and retry distinctions. An
+empty oracle category means no positive verdict was returned, not proof of either
+attack success or failure. Complete JSON observations
 are displayed as JSON values with source/assurance metadata. Their original bytes,
 byte counts, citations and readable ranges remain unchanged. Partial, binary, or
 ambiguous JSON (including duplicate keys) remains text/base64; nested target fields

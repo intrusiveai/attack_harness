@@ -37,7 +37,10 @@ tables are checkpoint snapshots; subsequent tool results carry updates.
   without duplicating them in the task. Discovery MUST NOT imply authorization.
 - `model_tools.py` MUST compact confirmed ordinary success only. Error, partial
   feedback and uncertain effects MUST retain meaningful stage, cleanup and retry
-  facts. The complete host result MUST remain retained by execution services/audit.
+  facts. The compact success view MUST still show invocation and cleanup outcomes,
+  in the result and in later checkpoints, so the model can cite them; it MAY drop
+  only stage, target contact and retry facts. The complete host result MUST remain
+  retained by execution services/audit.
 - Complete, uniquely keyed, supported JSON observation bytes MAY be displayed as
   JSON values. Partial pages, invalid/duplicate-key JSON and binary data MUST retain
   their lossless existing presentation. The model view MUST keep every target field,
