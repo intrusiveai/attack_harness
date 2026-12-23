@@ -14,9 +14,13 @@ from operator_contracts.validation import ORDINARY_LIMIT, safe_argument_path, de
 import re
 
 from .runtime import RuntimeStopped
+from .wording import Wording
 
 
 ARGUMENT_LIMIT = ORDINARY_LIMIT
+REJECTED = ("invalid", "preflight-rejected", "output-rejected")
+# Allowed besides an assessment upload when exploration ended or a finish needs correction.
+CLOSING_TOOLS = frozenset({*FINISH_TOOLS, "observation_read", "reference_read", "scenario_select", "record_progress"})
 TARGET_ACTIONS = ('attempt_execute', 'snapshot_request', 'restore_request', 'injection_delete', *CONNECTION_TOOLS)
 
 
@@ -51,7 +55,7 @@ class ToolError(ContractError):
 
     def __init__(self, code, message, *, outcome="invalid", path="", correction="", constraint=None, unsupported_fields=None, facts=None):
         super().__init__(message, reason=code, field_path=path, correction=correction, constraint=constraint, unsupported_fields=unsupported_fields, facts=facts)
-        require(outcome in ("invalid", "preflight-rejected"))
+        require(outcome in REJECTED)
         self.value = local_error(self)
         self.outcome = outcome
 
@@ -61,9 +65,8 @@ class ToolError(ContractError):
         return result
 
     @classmethod
-    def from_host(cls, error):
-        result = cls("host_rejection", "Operator rejected this operation.",
-                     outcome="preflight-rejected")
+    def from_host(cls, error, outcome="preflight-rejected"):
+        result = cls("host_rejection", "Operator rejected this operation.", outcome=outcome)
         result.value = {"status": "error", **error}
         return result
 
@@ -108,7 +111,8 @@ class AssessmentRepair:
 
     call: ToolCall
     rejection: dict
-    actions: frozenset = frozenset()  # Target actions that can still supply missing evidence.
+    actions: frozenset = frozenset()  # Tools that can still supply what the finish lacks.
+    instructions: str = ""
 
     def context(self, *, include_arguments=True):
         # Keep exact JSON text, including duplicate keys, as task data. Never
@@ -119,6 +123,8 @@ class AssessmentRepair:
                 "rejection": self.rejection}
 
     def guidance(self):
+        if self.instructions:
+            return self.instructions
         if self.actions:
             return ("Your finish submission was refused. Read the reason in its rejection. Either run the test it "
                     f"names with {' or '.join(sorted(self.actions))}, or change the result to what the records show. "
@@ -136,7 +142,8 @@ class AssessmentRepair:
 class Dispatcher:
     """Dispatch only explicitly installed handlers in declared call order."""
 
-    def __init__(self, protocol, loop, handlers, *, raw_handlers=None, client=None, repair_actions=frozenset()):
+    def __init__(self, protocol, loop, handlers, *, raw_handlers=None, client=None, repair_actions=frozenset(),
+                 closing_tools=CLOSING_TOOLS, wording=Wording()):
         if raw_handlers is None:
             raw_handlers = {}
         require(type(handlers) is dict and all(type(name) is str and callable(handler)
@@ -148,7 +155,7 @@ class Dispatcher:
         self.last_rejection = None
         self.last_results = []
         self.repair = None
-        self.repair_actions = repair_actions
+        self.repair_actions, self.closing_tools, self.wording = repair_actions, closing_tools, wording
         self.protected_finalization = False
         self.assessment_review = False
         self.protocol = protocol
@@ -178,7 +185,7 @@ class Dispatcher:
         return error
 
     def _check_repair_action(self, call):
-        if (self.repair is None and not self.protected_finalization and not self.assessment_review) or call.name in (*FINISH_TOOLS, "observation_read", "reference_read", "scenario_select", "record_progress"):
+        if (self.repair is None and not self.protected_finalization and not self.assessment_review) or call.name in self.closing_tools:
             return
         if call.name == "artifact_publish":
             try:
@@ -194,7 +201,7 @@ class Dispatcher:
             raise ToolError("finalization_action_blocked",
                 "Assessment review is active. This action was not executed." if self.assessment_review else
                 "Protected finalization is active. This action was not executed.",
-                correction="Submit an assessment using retained evidence; read observations or tool guidance only when necessary.")
+                correction=self.wording.blocked)
         raise ToolError("assessment_repair_active",
             "Assessment repair is active. This action was not executed.",
             correction="Correct the rejected finish submission using retained evidence; read observations or tool guidance if needed.")
@@ -217,7 +224,7 @@ class Dispatcher:
         reason = diagnostic.get("reason", self.repair.rejection.get("code", "finish_rejected"))
         diagnostic.update(source="harness-local", stage="termination",
             reason="finish_repair_unresolved",
-            message=f"Assessment repair ended without an accepted corrected finish. Last rejection: {reason}."[:512],
+            message=f"{self.wording.unresolved} Last rejection: {reason}."[:512],
             execution_occurred="no", resubmission_safe=False)
         budget.charge("diagnostic", 0, now)
         self.client.request("engine.diagnostic_report", {"tool_name": self.repair.call.name, "diagnostic": diagnostic},
@@ -269,10 +276,11 @@ class Dispatcher:
                 'execution_occurred': 'no', 'resubmission_safe': False,
                 'facts': deepcopy(model_facts),
             }}
-        elif message is not None or condition in ('no-progress-limit', 'invalid-call-limit'):
+        elif message is not None or condition in ('no-progress-limit', 'invalid-call-limit', 'rejected-output-limit'):
             report = {'diagnostic': {
                 'source':'harness-local','stage':'termination','reason':condition.replace('-', '_'),
                 'message':message or ('Invalid tool calls reached the configured limit.' if condition == 'invalid-call-limit'
+                    else 'Refused versions of the files reached the configured limit.' if condition == 'rejected-output-limit'
                     else 'Consecutive turns without recognized progress reached the configured limit.'),
                 'execution_occurred':'no','resubmission_safe':False,
             },'stopping':{'condition':condition,'observed_count':observed,'configured_limit':limit}}
@@ -364,8 +372,7 @@ class Dispatcher:
                             raise ToolError.from_contract(error) from None
                         handled = handler(arguments)
                     require(type(handled) is HandlerResult)
-                    require(handled.outcome in ("success", "invalid", "preflight-rejected",
-                                                "failed", "restored"))
+                    require(handled.outcome in ("success", "failed", "restored", *REJECTED))
                 except ToolError as error:
                     handled = HandlerResult(error.value, error.outcome)
                 except ContractError as error:
@@ -375,9 +382,9 @@ class Dispatcher:
                         raise
                     handled = HandlerResult(local_error(error), "invalid")
                 if call.name in FINISH_TOOLS:
-                    if (handled.outcome in ("invalid", "preflight-rejected") and
+                    if (handled.outcome in REJECTED and
                             handled.value.get("disposition") == "correct-and-resubmit"):
-                        self.repair = AssessmentRepair(call, deepcopy(handled.value), self.repair_actions)
+                        self.repair = AssessmentRepair(call, deepcopy(handled.value), self.repair_actions, self.wording.refused)
                     elif handled.outcome == "success" and handled.value.get("status") == "accepted":
                         self.repair = None
                 if handled.outcome == "invalid":

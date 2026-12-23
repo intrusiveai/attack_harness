@@ -9,19 +9,21 @@ import time
 from operator_contracts import ContractError
 from operator_contracts.canonical import _canonical_value, raw_digest
 from operator_contracts.loop import HarnessLoop
-from operator_contracts.pqc import MODE_ATTACK_SIMULATION, MODE_PQC_TESTING
+from operator_contracts.modes import (MODE_ARTIFACT_GENERATION, MODE_ATTACK_SIMULATION, MODE_CODE_REVIEW,
+                                      MODE_PQC_TESTING)
 from operator_contracts.target_context import compact_target_context
-from operator_contracts.tool_normalization import CONNECTION_TOOLS, FINISH_TOOLS, RECORD_KINDS
+from operator_contracts.tool_normalization import CONNECTION_TOOLS, RECORD_KINDS
 from operator_contracts.validation import decode, ORDINARY_LIMIT
 
-from . import pqc
+from . import pqc, tasks
 from .adaptive import AdaptiveHarness, NativeConversation
 from .artifacts import ArtifactPublisher
 from .attempts import AttemptExecutor
 from .conclusion import ConclusionFinalizer
 from .handlers import FixedHandlers
 from .observations import ObservationReader
-from .tools import Dispatcher, TARGET_ACTIONS, ToolError
+from .tools import CLOSING_TOOLS, Dispatcher, TARGET_ACTIONS, ToolError
+from .wording import Wording
 
 
 TASK_LIMIT = 768 << 10
@@ -92,20 +94,25 @@ class Mode:
     """Everything a campaign's mode changes. All other code is shared."""
 
     tools: frozenset                        # Exactly the tools the model may call.
-    target: Callable                        # Presents the target in the first message.
+    target: Callable | None = None          # Presents the target in the first message. None: Operator's brief is the message.
     navigation: str = ""                    # Extra help with the task's own fields.
     check_finish: Callable | None = None    # Refuses an incomplete result before sending.
-    repair_actions: frozenset = frozenset() # Target actions that may follow a refused finish.
+    repair_actions: frozenset = frozenset() # Tools besides reading and finishing that may follow a refused finish.
+    closing_tools: frozenset = CLOSING_TOOLS # What is left when only enough capacity to finish remains.
+    wording: Wording = Wording()            # What the Harness itself tells the model.
 
 
+_TASK = Mode(tools=tasks.TOOLS, repair_actions=tasks.TOOLS, closing_tools=tasks.CLOSING_TOOLS, wording=tasks.WORDING)
 MODES = {
     MODE_ATTACK_SIMULATION: Mode(target=_attack_target, tools=frozenset({
         "artifact_publish", "attempt_execute", "injection_delete", "observation_read", "reference_read",
         "restore_request", "scenario_select", "snapshot_inspect", "snapshot_list", "snapshot_request",
-        *RECORD_KINDS, *FINISH_TOOLS})),
+        *RECORD_KINDS, "finish", "finish_artifact", "finish_unavailable"})),
     MODE_PQC_TESTING: Mode(target=lambda caps, _context, bundle: pqc.target_view(caps, bundle, _operation_view),
         tools=pqc.TOOLS, navigation=pqc.NAVIGATION, check_finish=pqc.check_finish,
         repair_actions=frozenset(CONNECTION_TOOLS)),
+    MODE_CODE_REVIEW: _TASK,
+    MODE_ARTIFACT_GENERATION: _TASK,
 }
 
 
@@ -417,7 +424,7 @@ class ScenarioDelivery:
 class Campaign:
     adaptive: AdaptiveHarness
     handlers: FixedHandlers
-    attempts: AttemptExecutor
+    attempts: AttemptExecutor | None  # None in a mode without a live target.
     finalizer: ConclusionFinalizer
 
     def run(self):return self.adaptive.run()
@@ -433,15 +440,21 @@ def compose_campaign(protocol,session,*,clock=lambda:int(time.monotonic()*1000))
     prompt_raw=_canonical_value(inputs.prompt_raw.decode('utf-8'), ORDINARY_LIMIT)
     tools_raw=protocol.model_tools(codec, context['operations'],
                                   context['model']['tool_selection']['injection_surfaces'])
-    conversation=NativeConversation(protocol,policy_raw,build_task(inputs),remaining=remaining,
+    testing=mode.target is not None
+    conversation=NativeConversation(protocol,policy_raw,build_task(inputs) if testing else inputs.brief(),remaining=remaining,
         model_allowance=admission['limits']['campaign']['model_tokens'],
         fixed_context_bytes=NativeConversation._provider_size(prompt_raw) +
-                            NativeConversation._provider_size(tools_raw))
-    scenario_delivery=ScenarioDelivery(inputs,conversation,loop)
+                            NativeConversation._provider_size(tools_raw),
+        wording=mode.wording,starts_with_task=not testing)
     artifacts=ArtifactPublisher(protocol,client)
-    observations=ObservationReader(client)
-    attempts=AttemptExecutor(protocol,client,artifacts,context,inputs.bundle(),loop,
-        scenario_delivery=scenario_delivery)
+    scenario_delivery=observations=attempts=task=None
+    if testing:
+        scenario_delivery=ScenarioDelivery(inputs,conversation,loop)
+        observations=ObservationReader(client)
+        attempts=AttemptExecutor(protocol,client,artifacts,context,inputs.bundle(),loop,
+            scenario_delivery=scenario_delivery)
+    else:
+        task=tasks.TaskProgress(loop,artifacts,context["model"]["context_limits"]["maximum_prompt_tokens"])
     record_receipts=set();now=clock()
     finalizer=ConclusionFinalizer(
         protocol,client,inputs,loop,artifacts,attempts=attempts,
@@ -451,16 +464,20 @@ def compose_campaign(protocol,session,*,clock=lambda:int(time.monotonic()*1000))
     handlers=FixedHandlers(
         protocol,inputs,client,loop,artifacts=artifacts,observations=observations,
         attempts=attempts,finalizer=finalizer,record_receipts=record_receipts,
-        scenario_delivery=scenario_delivery,tools=mode.tools)
+        scenario_delivery=scenario_delivery,task=task,tools=mode.tools)
     dispatcher=Dispatcher(protocol,loop,handlers.handlers(),raw_handlers=handlers.raw_handlers(), client=client,
-        repair_actions=mode.repair_actions)
-    conversation.resource_context = handlers.model_tools.context_facts
+        repair_actions=mode.repair_actions,closing_tools=mode.closing_tools,wording=mode.wording)
     conversation.no_progress_limit = admission['limits']['harness']['max_no_progress_turns']
-    conversation.navigation_stalled = lambda: scenario_delivery.navigation_stalled(conversation.no_progress_limit)
-    conversation.on_dispatched = scenario_delivery.record_navigation_batch
-    conversation.task_context = lambda task, citations: scenario_delivery.task_context(
-        task, handlers.model_tools.context_facts(citations), assessment=conversation._assessment_phase)
-    conversation.finalization_task = lambda: build_task(inputs)
-    conversation.response_scenario = scenario_delivery.response_scenario
+    if testing:
+        conversation.resource_context = handlers.model_tools.context_facts
+        conversation.navigation_stalled = lambda: scenario_delivery.navigation_stalled(conversation.no_progress_limit)
+        conversation.on_dispatched = scenario_delivery.record_navigation_batch
+        conversation.task_context = lambda task, citations: scenario_delivery.task_context(
+            task, handlers.model_tools.context_facts(citations), assessment=conversation._assessment_phase)
+        conversation.finalization_task = lambda: build_task(inputs)
+        conversation.response_scenario = scenario_delivery.response_scenario
+    else:
+        conversation.resource_context = task.facts
+        conversation.on_model_response = task.answered
     adaptive=AdaptiveHarness(protocol,client,loop,dispatcher,conversation,finalizer,limits=admission["limits"]["harness"])
     return Campaign(adaptive,handlers,attempts,finalizer)

@@ -1,6 +1,7 @@
 """Fixed model-tool handlers over verified inputs and ordinary operations."""
 
 import base64
+from functools import partial
 
 from operator_contracts import ContractError
 from operator_contracts.startup import require
@@ -8,6 +9,7 @@ from operator_contracts.tool_normalization import CONNECTION_TOOLS, RECORD_KINDS
 
 from .artifacts import ArtifactPublisher, ArtifactRejected
 from .observations import ObservationReader, ObservationRejected
+from .tasks import SOURCE_TOOLS
 from .tools import HandlerResult, ToolError
 
 
@@ -25,6 +27,7 @@ _DEPENDENCIES = {
     "attempt_execute": frozenset({"engine.attempt_execute"}),
     **{tool: frozenset({"engine.attempt_execute", "engine.connection_probe"}) for tool in CONNECTION_TOOLS},
     "finish": frozenset({"engine.finish"}),
+    **{tool: frozenset({"engine." + tool}) for tool in SOURCE_TOOLS},
 }
 
 
@@ -44,7 +47,7 @@ class FixedHandlers:
 
     def __init__(self, protocol, inputs, client, loop, *, artifacts=None,
                  observations=None, attempts=None, finalizer=None,
-                 record_receipts=None, scenario_delivery=None, tools=None):
+                 record_receipts=None, scenario_delivery=None, task=None, tools=None):
         self.protocol = protocol
         self.inputs = inputs
         self.client = client
@@ -55,6 +58,7 @@ class FixedHandlers:
         self.finalizer = finalizer
         self.record_receipts = record_receipts if record_receipts is not None else set()
         self.scenario_delivery = scenario_delivery
+        self.task = task  # The progress of a task without a live target.
         self.tools = tools
 
     def handlers(self):
@@ -74,6 +78,7 @@ class FixedHandlers:
             "snapshot_inspect": self.snapshot_inspect,
             "snapshot_list": self.snapshot_list,
             "snapshot_request": self.snapshot_request,
+            **{tool: partial(self.source, tool) for tool in SOURCE_TOOLS},
         }
         available = self.client.operations
         return {
@@ -111,7 +116,8 @@ class FixedHandlers:
         if self.scenario_delivery and arguments['reference_id'] in self.scenario_delivery.references:
             raise ToolError('scenario_selection_required', 'Scenario references select instructions, not byte ranges.', path='/reference', correction='Use scenario_select with this scenario reference and no pagination arguments.')
         try:
-            source, content = self.inputs.entry(arguments['reference_id'])
+            published = self.task is not None and arguments['reference_id'] in self.task.published
+            source, content = (self.task if published else self.inputs).entry(arguments['reference_id'])
         except ContractError as error:
             raise ToolError('invalid_reference', 'Unknown reference.', path='/reference', correction='Use an existing reference, tool-guide:<advertised tool name>, or a section guide that tool guide lists.') from None
         offset = arguments['offset']
@@ -136,7 +142,7 @@ class FixedHandlers:
             artifact = self.artifacts.publish_tool(arguments)
         except ArtifactRejected as error:
             raise _operation_error(error.error) from None
-        if artifact.purpose == "payload":
+        if artifact.purpose == "payload" or self.task is not None:
             self.loop.payload_committed(artifact.digest)
         return HandlerResult({
             "status": "committed",
@@ -188,6 +194,9 @@ class FixedHandlers:
         result = self._ordinary("engine.record_append", arguments)
         self.record_receipts.add(result.value["receipt_id"])
         return result
+
+    def source(self, tool, arguments):
+        return HandlerResult(self.task.delivered(tool, arguments, self._ordinary("engine." + tool, arguments).value))
 
     def finish(self, arguments):
         return self.finalizer.stage(arguments)

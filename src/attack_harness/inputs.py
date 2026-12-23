@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 from operator_contracts.canonical import canonical_digest
 from operator_contracts.inputs import descriptor, validate_prompt
+from operator_contracts.modes import main_input
 from operator_contracts.schema_ids import SCENARIO_BUNDLE_SCHEMA
 from operator_contracts.startup import require
 
@@ -56,10 +57,14 @@ class Inputs:
         self._entries={entry["entry_id"]:deepcopy(entry) for entry in inventory}
         core={entry["role"]:entry for entry in inventory if entry["role"]!="reference"}
         self.context_raw=self.files[core["engine-context"]["entry_id"]]
-        self.bundle_raw=self.files[core["scenario-bundle"]["entry_id"]]
         self.prompt_raw=self.files[core["system-prompt"]["entry_id"]]
         self._context=protocol.validate_engine_context(self.context_raw)
-        self._bundle=protocol._catalog.validate(SCENARIO_BUNDLE_SCHEMA,self.bundle_raw)
+        # The scenario bundle, or the brief of a task without a live target.
+        main=main_input(self._context)
+        self.main_raw=self.files[main["entry_id"]]
+        self._bundle=None
+        if main["role"]=="scenario-bundle":self._bundle=protocol._catalog.validate(SCENARIO_BUNDLE_SCHEMA,self.main_raw)
+        else:validate_prompt(self.main_raw)
         validate_prompt(self.prompt_raw)
         c=self._context;binding=body["binding"]
         require(canonical_digest(self.context_raw,64<<20)==body["engine_context_object_digest"])
@@ -69,7 +74,7 @@ class Inputs:
         require(c["contract"]==contract and c["release"]==bootstrap["body"]["release"] and c["skills"]==selected)
         require(binding["contract_package_version"]==contract["version"] and binding["contract_package_digest"]==contract["digest"])
         require(binding["image_digest"]==c["release"]["image_digest"] and binding["release_record_digest"]==c["release"]["release_record_digest"])
-        require(c["scenario_bundle"]==core["scenario-bundle"] and c["prompt"]["entry_id"]==core["system-prompt"]["entry_id"])
+        require(main==core[main["role"]] and c["prompt"]["entry_id"]==core["system-prompt"]["entry_id"])
         require(c["prompt"]["provenance"]["effective"]==descriptor(self.prompt_raw))
         require(c["references"]==[e for e in inventory if e["role"]=="reference"])
         self.skills=load_skills(protocol,selection,manifests,loader_digest,skills_root,tick=tick)
@@ -97,7 +102,7 @@ class Inputs:
 
     def admit(self,initialized,admission):
         require(not self._admitted)
-        self._protocol.validate_launch_identities([*self._prefix,initialized,admission],self.tree,self.selection,list(self.manifests),self.context_raw,self.bundle_raw,self.prompt_raw)
+        self._protocol.validate_launch_identities([*self._prefix,initialized,admission],self.tree,self.selection,list(self.manifests),self.context_raw,self.main_raw,self.prompt_raw)
         self._admitted=True
         return deepcopy(self._protocol.validate_control("host",admission)["body"])
 
@@ -106,8 +111,14 @@ class Inputs:
         return deepcopy(self._context)
 
     def bundle(self):
+        """The scenario bundle, or None in a mode without a live target."""
         require(self._admitted)
         return deepcopy(self._bundle)
+
+    def brief(self):
+        """Operator's instructions for a task without a live target, unchanged."""
+        require(self._admitted and self._bundle is None)
+        return self.main_raw.decode("utf-8")
 
     def conclusion_binding(self, run_revision):
         """Return the verified startup identity binding at the final revision."""
