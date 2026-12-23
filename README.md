@@ -26,6 +26,10 @@ focuses on planning experiments and adapting them to the feedback it receives.
    and untested objectives. Operator retains it, closes execution, and performs
    cleanup; the Harness exits after acceptance.
 
+A campaign can also test an application's encrypted connections for post-quantum
+cryptography. Operator picks the [mode](docs/INTEGRATION.md#campaign-modes), which
+decides the instructions, the tools and what the harness must submit to finish.
+
 Campaigns can start from objectives alone or include prepared scenarios.
 Custom skills provide additional instructions and reference material; they do
 not add executable tools or grant access beyond Operator's configured permissions.

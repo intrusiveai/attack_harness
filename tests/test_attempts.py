@@ -75,7 +75,8 @@ class Client:
                 "profile": "black-box", "collection_state": "complete",
                 "boundary": "invocation-completed", "categories": [
                     {"kind": kind, "state": "empty"} for kind in (
-                        "target_output", "operation_error", "injection_delivery", "oracle_outcome")
+                        "target_output", "operation_error", "injection_delivery", "oracle_outcome",
+                        "transport_handshake")
                 ], "entries": [],
             }
         return Reply(result=result)

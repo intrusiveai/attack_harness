@@ -63,7 +63,7 @@ def support_bundle():
 class ScenarioInputs(Inputs):
     skills = ()
 
-    def __init__(self, protocol, root, bundle, host, codec_file="model-codec.json"):
+    def __init__(self, protocol, root, bundle, host, codec_file="model-codec.json", prepare=None):
         super().__init__(bundle)
         protocol._catalog.validate_value("urn:operator:schema:scenario-bundle:v1alpha1", bundle)
         fixture = next(c for c in json.loads((root / "fixtures" / codec_file).read_text())
@@ -71,6 +71,8 @@ class ScenarioInputs(Inputs):
         self._protocol = protocol
         self._context = deepcopy(fixture["context"])
         c = self._context
+        if prepare is not None:
+            prepare(c)
         host.codec = c["model"]["codec_id"]
         host.context_limits = c["model"]["context_limits"]
         c["operations"] = sorted(host.operations)

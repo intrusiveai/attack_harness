@@ -169,6 +169,8 @@ def main():
                 str(root / "build/operator_conclusion_diagnostic_test.go"),
             str(operator / "internal/preparation/harness_model_replies_test.go"):
                 str(root / "build/operator_model_replies_test.go"),
+            str(operator / "internal/preparation/harness_pqc_process_test.go"):
+                str(root / "build/operator_pqc_test.go"),
             str(operator / "internal/preparation/harness_exit_process_test.go"):
                 str(root / "build/operator_exit_test.go"),
         }}))

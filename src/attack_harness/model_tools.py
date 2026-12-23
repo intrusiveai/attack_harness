@@ -1,5 +1,4 @@
 """Shared normalization over campaign-owned handles; host services stay canonical."""
-from operator_contracts.tool_normalization import native_tool
 from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
@@ -7,11 +6,20 @@ import json
 
 from operator_contracts import ContractError
 from operator_contracts.canonical import _canonical_value
-from operator_contracts.tool_normalization import remap_tool_path
+from operator_contracts.loop import LoopStopped
+from operator_contracts.pqc import HANDSHAKE_KIND
+from operator_contracts.tool_normalization import CONNECTION_TOOLS, native_tool, remap_tool_path
 from operator_contracts.validation import ORDINARY_LIMIT, safe_argument_path, decode
 
+from .observations import ObservationRejected
+from .pqc import RECORD_PAGE, LevelProgress
 from .runtime import RuntimeStopped
-from .tools import HandlerResult, ToolError
+from .tools import TARGET_ACTIONS, HandlerResult, ToolError
+
+
+INVOCATIONS = ("attempt_execute", "connection_probe")
+# What an action targeted, repeated in the active scenario's activity.
+TARGETED = ("operation_id", "service_level", "interface_level", "listener", "level")
 
 
 @dataclass
@@ -31,6 +39,7 @@ class ModelTools:
         self.database_keys = {}
         self.campaign_id = self.client.campaign_id
         inputs = handlers.inputs
+        self.levels = LevelProgress(inputs.bundle())
         for entry in inputs.reference_index():
             self.register("reference", {"reference_id": entry["entry_id"],
                 "entry_id": entry["entry_id"]}, handle=entry["entry_id"], available=True)
@@ -86,8 +95,14 @@ class ModelTools:
                         if r['kind'] == 'observation' and r['inspected'] and r['available']
                         and (r['value'].get('attempt_receipt_id'), r['value'].get('entry_id')) == identity]
             selected.update(sorted(siblings)[:3])
-        return dict(campaign_id=self.campaign_id, call_id=call_id,
+        # Connection tests name no scenario: they belong to the active one.
+        return dict(campaign_id=self.campaign_id, call_id=call_id, scenario_id=self._active_scenario(),
                     resources=selected, database_keys=self.database_keys)
+
+    def _active_scenario(self):
+        delivery = self.handlers.scenario_delivery
+        active = json.loads(delivery.conversation.task)['active_scenario'] if delivery else None
+        return active['scenario_id'] if active else None
 
     def _retain_selections(self, call, selections):
         for offset in range(0, len(selections), 32):
@@ -155,7 +170,7 @@ class ModelTools:
             if delivery and call.name == 'record_progress':
                 delivery.validate_handoff(arguments)
         except ContractError as error:
-            if call.name == "attempt_execute":
+            if native_tool(call.name) in INVOCATIONS:
                 self.handlers.attempts.reject_submission(call.call_id)
             result = HandlerResult(ToolError.from_contract(error).value, "invalid")
             result = self._handoff_rejection(call, arguments, result)
@@ -165,14 +180,19 @@ class ModelTools:
         try:
             body = normalized["arguments"]
             self._retain_selections(call, normalized["observation_selections"])
-            if call.name == "attempt_execute":
-                handled = self.handlers.attempts.execute(call, body)
+            native = native_tool(call.name)
+            if native in INVOCATIONS:
+                handled = self.handlers.attempts.execute(call, body, "engine." + native)
             else:
-                handled = self.handlers.canonical_handlers()[native_tool(call.name)](body)
+                handled = self.handlers.canonical_handlers()[native](body)
             if handled.outcome in ("invalid", "preflight-rejected"):
                 result = HandlerResult(self._remap(handled.value, paths), handled.outcome)
             else:
-                result = HandlerResult(self._present(native_tool(call.name), body, handled.value, arguments), handled.outcome)
+                value = self._present(native, body, handled.value, arguments)
+                if call.name in CONNECTION_TOOLS:
+                    value.update(self._connection_evidence(body["scenario_id"], value["observations"],
+                        handled.value.get("feedback", {})))
+                result = HandlerResult(value, handled.outcome)
         except ToolError as error:
             result = HandlerResult(self._remap(error.value, paths), error.outcome)
         except ContractError as error:
@@ -211,20 +231,18 @@ class ModelTools:
     def _activity_context(self, name, arguments):
         """Associate a validated action with its scenario, not its claimed success."""
         delivery = self.handlers.scenario_delivery
-        if delivery is None or name not in (
-                'attempt_execute', 'snapshot_request', 'restore_request', 'injection_delete'):
+        if delivery is None or name not in TARGET_ACTIONS:
             return None
         if name == 'attempt_execute':
             if arguments['origin'] != 'scenario':
                 return None
             scenario_id = arguments['scenario_id']
         else:
-            active = json.loads(delivery.conversation.task)['active_scenario']
-            if active is None:
+            scenario_id = self._active_scenario()
+            if scenario_id is None:
                 return None
-            scenario_id = active['scenario_id']
         return dict(scenario_id=scenario_id, tool=name,
-            **({'operation_id': arguments['operation_id']} if name == 'attempt_execute' else {}),
+            **{k: arguments[k] for k in TARGETED if k in arguments},
             **({'requested_purpose': arguments['rationale'][:160]} if arguments.get('rationale') else {}))
 
     def scenario_activity(self, executions):
@@ -320,6 +338,9 @@ class ModelTools:
                     used += size
             facts['model_records'] = dict(provenance='accepted-model-assertions-not-verified-outcomes',
                 entries=list(reversed(selected)), omitted_records=len(records)-len(selected))
+        levels = self.levels.view()
+        if levels:
+            facts['scenario_levels'] = levels
         activity = self.scenario_activity(executions)
         if activity:
             facts['scenario_activity'] = activity
@@ -340,9 +361,36 @@ class ModelTools:
                     and v not in ([], {}, "")}
         return value
 
+    def _connection_evidence(self, scenario_id, observations, feedback):
+        """A finished connection test comes with its handshake records already read."""
+        entry = next((o for o in observations if o["kind"] == HANDSHAKE_KIND), {})
+        evidence = {}
+        if entry.get("availability") == "available":
+            identity = self.resources[entry["observation"]]["value"]
+            body = dict(receipt_id=identity["attempt_receipt_id"], entry_id=identity["entry_id"], offset=0,
+                        max_bytes=min(RECORD_PAGE, self.client.size_limits["observation_chunk_bytes"]))
+            try:
+                page = self.handlers.observation_read(body).value
+                records = self._present("observation_read", body, page, dict(observation=entry["observation"]))
+                evidence = {k: records[k] for k in ("citation", "content", "encoding", "content_role", "continuation")
+                            if k in records}
+                self.levels.add(records["citation"], page["content"].encode()
+                    if page["eof"] and page["encoding"] == "utf8" else
+                    self.handlers.observations.read_all(body["receipt_id"], body["entry_id"]).content)
+            except (ToolError, ObservationRejected, LoopStopped):
+                pass  # The test itself is finished. Its records can still be read by handle.
+        else:
+            empty = any(c["kind"] == HANDSHAKE_KIND and c["state"] == "empty" for c in feedback.get("categories", ()))
+            evidence["handshake_evidence"] = (
+                "No connection was recorded before the invocation ended." if empty else
+                "Missing: Operator could not return this test's handshake records. This shows neither a refusal "
+                "nor that no connection was made.")
+        progress = self.levels.view().get(scenario_id)
+        return {**evidence, **({"active_scenario_levels": progress["levels"]} if progress else {})}
+
     def _present(self, name, body, result, arguments):
         value = deepcopy(result)
-        if name == "attempt_execute":
+        if name in INVOCATIONS:
             receipt = value.pop("receipt_id")
             value.pop("attempt_id", None); value.pop("request_id", None)
             value.pop("api_version", None); value.pop("kind", None)

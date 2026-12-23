@@ -50,15 +50,17 @@ class AttemptExecutor:
             raise ToolError.from_contract(error) from None
         return self.execute(call, arguments)
 
-    def execute(self, call, arguments):
+    def execute(self, call, arguments, operation="engine.attempt_execute"):
         key = (call.batch_id, call.call_id, call.correlation)
         previous = self._history.get(key)
         if previous is not None:
             require(previous[0] == call.arguments)
             return deepcopy(previous[1])
         try:
-            validate_attempt_origin(arguments, self._scenarios)
-            if arguments["origin"] == "scenario" and self.scenario_delivery is not None:
+            # A connection probe has no origin: it always tests the active scenario.
+            if "origin" in arguments:
+                validate_attempt_origin(arguments, self._scenarios)
+            if arguments.get("origin", "scenario") == "scenario" and self.scenario_delivery is not None:
                 self.scenario_delivery.require(arguments["scenario_id"])
         except ToolError:
             self._rejected_submissions.add(call.call_id)
@@ -67,7 +69,7 @@ class AttemptExecutor:
             self._rejected_submissions.add(call.call_id)
             raise ToolError.from_contract(error) from None
         operation_id = self.client.operation_id("attempt")
-        reply = self.client.request("engine.attempt_execute", arguments, operation_id=operation_id)
+        reply = self.client.request(operation, arguments, operation_id=operation_id)
         if reply.error is not None:
             self._rejected_submissions.update((call.call_id, operation_id))
             handled = HandlerResult({"status": "error", **reply.error}, "preflight-rejected")

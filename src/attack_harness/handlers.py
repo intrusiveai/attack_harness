@@ -4,7 +4,7 @@ import base64
 
 from operator_contracts import ContractError
 from operator_contracts.startup import require
-from operator_contracts.tool_normalization import RECORD_KINDS, FINISH_TOOLS
+from operator_contracts.tool_normalization import CONNECTION_TOOLS, RECORD_KINDS, FINISH_TOOLS
 
 from .artifacts import ArtifactPublisher, ArtifactRejected
 from .observations import ObservationReader, ObservationRejected
@@ -23,6 +23,7 @@ _DEPENDENCIES = {
     "snapshot_list": frozenset({"engine.snapshot_list"}),
     "snapshot_request": frozenset({"engine.snapshot_request"}),
     "attempt_execute": frozenset({"engine.attempt_execute"}),
+    **{tool: frozenset({"engine.attempt_execute", "engine.connection_probe"}) for tool in CONNECTION_TOOLS},
     "finish": frozenset({"engine.finish"}),
 }
 
@@ -38,11 +39,12 @@ class FixedHandlers:
     Tools backed by host operations are installed only when every dependency was
     advertised at admission. ``reference_read`` is local and is always present.
     Attempt execution and finalization are installed by their dedicated services.
+    The campaign's mode limits the map to its own tools.
     """
 
     def __init__(self, protocol, inputs, client, loop, *, artifacts=None,
                  observations=None, attempts=None, finalizer=None,
-                 record_receipts=None, scenario_delivery=None):
+                 record_receipts=None, scenario_delivery=None, tools=None):
         self.protocol = protocol
         self.inputs = inputs
         self.client = client
@@ -53,6 +55,7 @@ class FixedHandlers:
         self.finalizer = finalizer
         self.record_receipts = record_receipts if record_receipts is not None else set()
         self.scenario_delivery = scenario_delivery
+        self.tools = tools
 
     def handlers(self):
         # All model calls cross the shared normalization boundary with call identity.
@@ -87,9 +90,10 @@ class FixedHandlers:
         if 'record_append' in names:
             names.remove('record_append'); names.update(RECORD_KINDS)
         if 'finish' in names: names.update(FINISH_TOOLS)
-        if self.attempts is not None and _DEPENDENCIES["attempt_execute"] <= self.client.operations:
-            names.add("attempt_execute")
-        return {name: self.model_tools.dispatch for name in names}
+        if self.attempts is not None:
+            names.update(name for name in ("attempt_execute", *CONNECTION_TOOLS)
+                         if _DEPENDENCIES[name] <= self.client.operations)
+        return {name: self.model_tools.dispatch for name in names if self.tools is None or name in self.tools}
 
     def scenario_select(self, arguments):
         if self.scenario_delivery is None or arguments['reference_id'] not in self.scenario_delivery.references:
