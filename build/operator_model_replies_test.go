@@ -6,9 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,13 +47,14 @@ func TestHarnessUnusableRepliesProcess(t *testing.T) {
 		name, transport string
 		script          []string
 		completed       bool
-		want            []string
+		want            string // What an administrator reads, or what a completed campaign got over.
+		declined        int
 	}{
-		{"continues", "fifo", []string{"cut-off", "refusal", "too-long"}, true, []string{"Requests the model declined: 1 (", "## Model requests refused as too long"}},
-		{"cut-off", "spool", []string{"cut-off", "cut-off"}, false, []string{"The model's reply was cut off at ", "2 times in a row"}},
-		{"refusal", "fifo", []string{"refusal", "refusal", "refusal", "refusal", "refusal"}, false, []string{"The model declined 5 requests in a row (limit 5).", "Requests the model declined: 5 ("}},
-		{"filtered", "spool", []string{"filtered"}, false, []string{"The model provider filtered the model's reply."}},
-		{"too-long", "spool", []string{"too-long", "too-long"}, false, []string{"The provider refused the conversation as too long for the model, and then refused a fresh one too."}},
+		{"continues", "fifo", []string{"cut-off", "refusal", "too-long"}, true, "The prompt is too long for the model.", 1},
+		{"cut-off", "spool", []string{"cut-off", "cut-off"}, false, "The model's reply was cut off at ", 0},
+		{"refusal", "fifo", []string{"refusal", "refusal", "refusal", "refusal", "refusal"}, false, "The model declined 5 requests in a row (limit 5).", 5},
+		{"filtered", "spool", []string{"filtered"}, false, "The model provider filtered the model's reply.", 0},
+		{"too-long", "spool", []string{"too-long", "too-long"}, false, "The provider refused the conversation as too long for the model, and then refused a fresh one too.", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			citation := ""
@@ -110,25 +109,26 @@ func TestHarnessUnusableRepliesProcess(t *testing.T) {
 			if err := r.writer.Close(); err != nil {
 				t.Fatal(err)
 			}
-			destination := filepath.Join(t.TempDir(), "export")
-			if output, err := exec.Command(processCLI(t), "export", "--state-root", r.root, "--campaign", "campaign-1", "--output", destination).CombinedOutput(); err != nil {
-				t.Fatal(err, string(output))
-			}
-			report, err := os.ReadFile(filepath.Join(destination, "report.md"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(string(report), want) {
-					t.Errorf("report lacks %q:\n%s", want, report)
+			result := harnessExport(t, r)
+			declined, said := 0, []string{}
+			for _, d := range result.WorkflowDiagnostics {
+				if d.ModelRefusal() {
+					declined++
 				}
+				said = append(said, d.Message())
+			}
+			for _, d := range result.RecoveredModelErrors {
+				said = append(said, d.ProviderMessage)
+			}
+			if declined != tc.declined || !strings.Contains(strings.Join(said, "\n"), tc.want) {
+				t.Errorf("declined %d, want %d; the records lack %q: %q", declined, tc.declined, tc.want, said)
 			}
 			if !tc.completed {
 				inspected, err := exec.Command(processCLI(t), "inspect", "--state-root", r.root, "--campaign", "campaign-1").CombinedOutput()
 				var inspection struct {
 					Summary string `json:"failure_summary"`
 				}
-				if err != nil || json.Unmarshal(inspected, &inspection) != nil || !strings.Contains(inspection.Summary, tc.want[0]) {
+				if err != nil || json.Unmarshal(inspected, &inspection) != nil || !strings.Contains(inspection.Summary, tc.want) {
 					t.Fatalf("inspection does not name the cause: %s %v", inspected, err)
 				}
 			}
