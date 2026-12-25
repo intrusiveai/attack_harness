@@ -81,6 +81,60 @@ Operator reads `/opt/operator/engine/share/compatibility.json` from the image.
 Admission does not query an external compatibility service. The image and runtime
 layout are documented in [the container specification](../GUEST_ARTIFACT_LAYOUT_SPEC.md).
 
+## Campaign modes
+
+Operator names each campaign's mode in the engine context. The mode decides the first
+message, the tools the model gets, what `finish` must contain, and which actions may
+follow a refused `finish`. All four are chosen in one place, `MODES` in
+[`composition.py`](../src/attack_harness/composition.py); everything else is shared.
+
+| Mode | Tools | `finish` must contain |
+| --- | --- | --- |
+| `attack-simulation` | Attempts, injections, snapshots, artifacts, records, reading and `finish` | An assessment |
+| `pqc-testing` | `connection_test`, `listener_probe`, `scenario_select`, `reference_read`, `observation_read`, `record_progress`, `finish` | An assessment with one PQC result per scenario |
+
+Harness stops at startup with the reason `unsupported_mode` when it does not know the
+mode. It uses the system prompt Operator sends and holds no prompt or rules for a mode.
+The prompt shipped in the image is part of the release format only.
+
+## Post-quantum cryptography testing
+
+Operator's [PQC guide](https://github.com/intrusiveai/operator_sandbox/blob/7bf78c5d99f8924433632b6361a5e7912cb444fd/docs/PQC_TESTING.md)
+explains the requirements, results and report. Harness runs the tests and assesses each
+interface; it never contacts Interceptor.
+
+**What the model sees.** The task lists the services and listeners with their levels and
+defaults, each level's meaning once, every algorithm's class, and whether the customer
+accepts it. Cipher suites stay behind a level's `details_reference`. The active scenario
+names one interface, its requirement and its levels.
+
+**Running a test.** `connection_test` invokes one operation with a service, or the
+application's own HTTPS interface, at a chosen level. `listener_probe` makes one handshake
+with another listener. Both belong to the active scenario, so a scenario must be selected
+and read first.
+
+**Reading the evidence.** Harness reads the test's `transport_handshake` entry at once
+and returns the records with the result, ready to cite. Long records continue with
+`observation_read`.
+
+| What happened | What the model sees |
+| --- | --- |
+| The application refused the connection | `status: completed`, `invocation_state: failed` and the handshake record. The campaign continues. |
+| No connection was made | `handshake_evidence` says that none was recorded. |
+| Operator could not return the records | `handshake_evidence` says that the evidence is missing. It is never shown as a refusal. |
+| The attempt itself failed or its outcome is unknown | The campaign stops, as in every mode. |
+
+`active_scenario_levels` lists, for each level to test, the observations that hold a usable
+handshake record. A level without one is not done. `scenario_index` shows the same for
+every scenario.
+
+**Finishing.** Before sending, Harness checks that every scenario has a result and that
+the model has read every record it cites. Operator then checks the results against its own
+records. When Operator refuses a result, the model gets the reason and may run the missing
+test or change the result. It is told not to submit the same result again. Once the
+campaign's remaining capacity is reserved for finishing, no new test can start, and
+missing tests are listed under `missing_levels`.
+
 ## Ordinary execution
 
 Harness starts with campaign-wide objectives, constraints, bundle completion

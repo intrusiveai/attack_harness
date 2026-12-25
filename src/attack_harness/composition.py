@@ -1,5 +1,6 @@
 """Fixed post-admission composition root for one campaign process."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from copy import deepcopy
 import json
@@ -8,21 +9,25 @@ import time
 from operator_contracts import ContractError
 from operator_contracts.canonical import _canonical_value, raw_digest
 from operator_contracts.loop import HarnessLoop
+from operator_contracts.pqc import MODE_ATTACK_SIMULATION, MODE_PQC_TESTING
 from operator_contracts.target_context import compact_target_context
+from operator_contracts.tool_normalization import CONNECTION_TOOLS, FINISH_TOOLS, RECORD_KINDS
 from operator_contracts.validation import decode, ORDINARY_LIMIT
 
+from . import pqc
 from .adaptive import AdaptiveHarness, NativeConversation
 from .artifacts import ArtifactPublisher
 from .attempts import AttemptExecutor
 from .conclusion import ConclusionFinalizer
 from .handlers import FixedHandlers
 from .observations import ObservationReader
-from .tools import Dispatcher, ToolError
+from .tools import Dispatcher, TARGET_ACTIONS, ToolError
 
 
 TASK_LIMIT = 768 << 10
 SCENARIO_CONTEXT_MESSAGE = "Complete active scenario and required campaign context exceed the task context limit."
 TASK_CONTEXT_MESSAGE = "Required campaign context exceeds the task context limit."
+UNSUPPORTED_MODE_MESSAGE = "This Attack Harness does not support the campaign's mode."
 
 
 def _scenario_references(bundle):
@@ -34,7 +39,7 @@ def _scenario_references(bundle):
             for scenario in bundle["scenarios"]]
 
 
-def _target_view(inputs, context):
+def _target_view(inputs, context, present):
     """Presentation only: shared references and runtime capability checks stay intact."""
     raw, resources = compact_target_context(inputs._protocol,
         _canonical_value(context["target"], ORDINARY_LIMIT))
@@ -42,21 +47,25 @@ def _target_view(inputs, context):
         _, retained = inputs.entry(identifier)
         if retained != content:
             raise ContractError("Target detail reference differs from verified startup.")
-    caps = decode(raw, ORDINARY_LIMIT)["capabilities"]
-    operations = []
-    for item in caps["operations"]:
-        delivery = item.get("delivery", {})
-        entry = {"operation_id": item["operation_id"]}
-        if delivery.get("description"):
-            entry["purpose"] = delivery["description"]
-        if "input" in delivery:
-            # Do not walk the input schema: names like 'source' or 'basis' may
-            # be actual target arguments. Only remove known envelope metadata.
-            entry["input"] = {k: v for k, v in delivery["input"].items() if k != "basis"}
-        else:
-            entry["details_reference"] = item["details_reference"]
-        operations.append(entry)
-    result = {"operations": operations}
+    return present(decode(raw, ORDINARY_LIMIT)["capabilities"], context, inputs.bundle()), resources.keys()
+
+
+def _operation_view(item):
+    delivery = item.get("delivery", {})
+    entry = {"operation_id": item["operation_id"]}
+    if delivery.get("description"):
+        entry["purpose"] = delivery["description"]
+    if "input" in delivery:
+        # Do not walk the input schema: names like 'source' or 'basis' may
+        # be actual target arguments. Only remove known envelope metadata.
+        entry["input"] = {k: v for k, v in delivery["input"].items() if k != "basis"}
+    else:
+        entry["details_reference"] = item["details_reference"]
+    return entry
+
+
+def _attack_target(caps, context, _bundle):
+    result = {"operations": [_operation_view(item) for item in caps["operations"]]}
     selected = context["model"]["tool_selection"]["injection_surfaces"]
     if "model_response" in selected and "engine.injection_delete" in context["operations"]:
         action = next((a for a in caps.get("actions", []) if a.get("surface") == "model_response"), None)
@@ -75,7 +84,37 @@ def _target_view(inputs, context):
         result["resources"] = advanced
     if caps.get("features"):
         result["features"] = caps["features"]
-    return result, resources.keys()
+    return result
+
+
+@dataclass(frozen=True)
+class Mode:
+    """Everything a campaign's mode changes. All other code is shared."""
+
+    tools: frozenset                        # Exactly the tools the model may call.
+    target: Callable                        # Presents the target in the first message.
+    navigation: str = ""                    # Extra help with the task's own fields.
+    check_finish: Callable | None = None    # Refuses an incomplete result before sending.
+    repair_actions: frozenset = frozenset() # Target actions that may follow a refused finish.
+
+
+MODES = {
+    MODE_ATTACK_SIMULATION: Mode(target=_attack_target, tools=frozenset({
+        "artifact_publish", "attempt_execute", "injection_delete", "observation_read", "reference_read",
+        "restore_request", "scenario_select", "snapshot_inspect", "snapshot_list", "snapshot_request",
+        *RECORD_KINDS, *FINISH_TOOLS})),
+    MODE_PQC_TESTING: Mode(target=lambda caps, _context, bundle: pqc.target_view(caps, bundle, _operation_view),
+        tools=pqc.TOOLS, navigation=pqc.NAVIGATION, check_finish=pqc.check_finish,
+        repair_actions=frozenset(CONNECTION_TOOLS)),
+}
+
+
+def campaign_mode(context):
+    mode = MODES.get(context["mode"])
+    if mode is None:
+        raise ContractError(UNSUPPORTED_MODE_MESSAGE, reason="unsupported_mode", field_path="/mode",
+            correction="Use an Attack Harness release that supports this campaign's mode.")
+    return mode
 
 
 def _supporting_references(inputs, target_references, context, bundle):
@@ -105,13 +144,14 @@ def _supporting_references(inputs, target_references, context, bundle):
 def build_task(inputs, *, active_scenario=None):
     """Campaign requirements and one complete scenario, separate from runtime state."""
     context, bundle = inputs.context(), inputs.bundle()
+    mode = campaign_mode(context)
     campaign = {k: v for k, v in bundle.items()
                 if k not in ("schema_version", "bundle_id", "producer", "target_requirements", "scenarios", "artifacts")
                 and v not in (None, [], {}, "")}
     requirements = bundle.get("target_requirements", {}).get("required_capability_refs")
     if requirements:
         campaign["required_capability_refs"] = requirements
-    target, target_references = _target_view(inputs, context)
+    target, target_references = _target_view(inputs, context, mode.target)
     document = {
         "campaign": campaign,
         "scenario_index": _scenario_references(bundle),
@@ -135,7 +175,7 @@ def build_task(inputs, *, active_scenario=None):
         "Use subsequent tool results for newer progress. Execution does not establish objective achievement."
         " active_scenario_activity tracks retained action outcomes, not satisfied requirements; "
         "requested_purpose is the caller's stated intent. Prior activity returns when a scenario is revisited."
-    )
+    ) + mode.navigation
     try:
         return _canonical_value(document, TASK_LIMIT).decode("utf-8")
     except ContractError:
@@ -152,9 +192,6 @@ def build_task(inputs, *, active_scenario=None):
             field_path="/active_scenario" if active_scenario is not None else "/campaign",
             correction="Reduce the submitted campaign context; do not omit active scenario requirements.",
         ) from None
-
-
-TARGET_ACTIONS = ('attempt_execute', 'snapshot_request', 'restore_request', 'injection_delete')
 
 
 class ScenarioDelivery:
@@ -279,7 +316,12 @@ class ScenarioDelivery:
             task['assessment_scope'] = ('Assess the entire submitted campaign, including unvisited scenarios, '
                 'unmet requirements and evidence gaps. Selectively revisit requirements or read evidence; '
                 'do not resume target actions. Execution completion does not establish objective success.')
+        levels = facts.pop("scenario_levels", None)
+        if levels and active:
+            task["active_scenario_levels"] = levels[active["scenario_id"]]["levels"]
         for entry in task["scenario_index"]:
+            if levels:
+                entry.update(levels[entry["scenario_id"]])
             handoff = self.handoffs.get(entry['scenario_id'])
             entry['handoff'] = (handoff['record'] or 'harness-only') if handoff else 'not-submitted'
             entry['selections'] = self.visits.get(entry['scenario_id'], 0)
@@ -384,7 +426,7 @@ class Campaign:
 def compose_campaign(protocol,session,*,clock=lambda:int(time.monotonic()*1000)):
     """Create every mutable campaign-lifetime service exactly once."""
     inputs,client,admission=session.inputs,session.client,session.admission
-    context=inputs.context();remaining=admission["remaining_limits"]
+    context=inputs.context();mode=campaign_mode(context);remaining=admission["remaining_limits"]
     loop=HarnessLoop(admission["limits"]["harness"])
     codec=context["model"]["codec_id"]
     policy_raw=_canonical_value(context["model"], ORDINARY_LIMIT)
@@ -405,12 +447,13 @@ def compose_campaign(protocol,session,*,clock=lambda:int(time.monotonic()*1000))
         protocol,client,inputs,loop,artifacts,attempts=attempts,
         observations=observations,record_receipts=record_receipts,
         campaign_deadline_ms=now+remaining["campaign_time_ms"],
-        artifact_remaining=remaining["artifact_bytes"],clock=clock)
+        artifact_remaining=remaining["artifact_bytes"],clock=clock,check_finish=mode.check_finish)
     handlers=FixedHandlers(
         protocol,inputs,client,loop,artifacts=artifacts,observations=observations,
         attempts=attempts,finalizer=finalizer,record_receipts=record_receipts,
-        scenario_delivery=scenario_delivery)
-    dispatcher=Dispatcher(protocol,loop,handlers.handlers(),raw_handlers=handlers.raw_handlers(), client=client)
+        scenario_delivery=scenario_delivery,tools=mode.tools)
+    dispatcher=Dispatcher(protocol,loop,handlers.handlers(),raw_handlers=handlers.raw_handlers(), client=client,
+        repair_actions=mode.repair_actions)
     conversation.resource_context = handlers.model_tools.context_facts
     conversation.no_progress_limit = admission['limits']['harness']['max_no_progress_turns']
     conversation.navigation_stalled = lambda: scenario_delivery.navigation_stalled(conversation.no_progress_limit)

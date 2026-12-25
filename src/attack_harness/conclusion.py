@@ -14,12 +14,12 @@ from .tools import HandlerResult, ToolError
 class ConclusionFinalizer:
     def __init__(self, protocol, client, inputs, loop, artifacts, *, attempts=None,
                  observations=None, record_receipts=None, campaign_deadline_ms,
-                 artifact_remaining, clock=lambda: int(time.monotonic() * 1000)):
+                 artifact_remaining, clock=lambda: int(time.monotonic() * 1000), check_finish=None):
         self.protocol, self.client, self.inputs, self.loop = protocol, client, inputs, loop
         self.artifacts, self.attempts, self.observations = artifacts, attempts, observations
         self.record_receipts = record_receipts if record_receipts is not None else set()
         self.campaign_deadline_ms, self.artifact_remaining = campaign_deadline_ms, artifact_remaining
-        self.clock = clock
+        self.clock, self.check_finish = clock, check_finish
         self._result = None
         self._budget = None
 
@@ -52,8 +52,8 @@ class ConclusionFinalizer:
                         self._reference_error(ref, f"/{group}/{index}/{key}/{n}", category)
         for n, ref in enumerate(draft["record_refs"]):
             self._reference_error(ref, f"/record_refs/{n}", "assessment-record receipt")
-        for group in ("claims",):
-            for i, item in enumerate(draft[group]):
+        for group in ("claims", "pqc_results"):
+            for i, item in enumerate(draft.get(group, ())):
                 for n, ref in enumerate(item["observation_refs"]):
                     if self.observations is None or not self.observations.observed(
                             ref["attempt_receipt_id"], ref["entry_id"]):
@@ -66,6 +66,8 @@ class ConclusionFinalizer:
     def stage(self, arguments):
         require(self._result is None)
         if "assessment" in arguments:
+            if self.check_finish is not None:
+                self.check_finish(self.inputs.bundle(), arguments["assessment"])
             binding = _canonical_value(self.inputs.conclusion_binding(self.client.run_revision), CONCLUSION_LIMIT)
             try:
                 draft = normalize_assessment(self.protocol,

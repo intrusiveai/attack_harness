@@ -35,7 +35,8 @@ class ContractLoaderTest(unittest.TestCase):
 
     def test_installed_anthropic_catalog_and_authoritative_constraints(self):
         loaded = load_contract(self.root, self.pin)
-        operations = sorted(op['name'] for op in loaded.operations())
+        # An attack simulation never probes encrypted connections.
+        operations = sorted(op['name'] for op in loaded.operations() if op['name'] != 'engine.connection_probe')
         tools = json.loads(loaded.model_tools('anthropic-messages-text-tools-v1', operations))
         self.assertEqual(len(tools), 17)
         arguments = {tool['name']: tool['input_schema'] for tool in tools}

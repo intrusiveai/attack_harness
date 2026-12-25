@@ -8,7 +8,7 @@ from operator_contracts import ContractError
 from operator_contracts.canonical import _canonical_value
 from operator_contracts.loop import LoopStopped
 from operator_contracts.model_tools import tool_guidance
-from operator_contracts.tool_normalization import FINISH_TOOLS
+from operator_contracts.tool_normalization import CONNECTION_TOOLS, FINISH_TOOLS
 from operator_contracts.startup import require
 from operator_contracts.validation import ORDINARY_LIMIT, safe_argument_path, decode
 import re
@@ -17,6 +17,7 @@ from .runtime import RuntimeStopped
 
 
 ARGUMENT_LIMIT = ORDINARY_LIMIT
+TARGET_ACTIONS = ('attempt_execute', 'snapshot_request', 'restore_request', 'injection_delete', *CONNECTION_TOOLS)
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ class AssessmentRepair:
 
     call: ToolCall
     rejection: dict
+    actions: frozenset = frozenset()  # Target actions that can still supply missing evidence.
 
     def context(self, *, include_arguments=True):
         # Keep exact JSON text, including duplicate keys, as task data. Never
@@ -117,6 +119,12 @@ class AssessmentRepair:
                 "rejection": self.rejection}
 
     def guidance(self):
+        if self.actions:
+            return ("Your finish submission was refused. Read the reason in its rejection. Either run the test it "
+                    f"names with {' or '.join(sorted(self.actions))}, or change the result to what the records show. "
+                    "Do not submit the same result again. When a test cannot run any more, use inconclusive and list "
+                    f"its level under missing_levels. Keep the valid parts and call {self.call.name} again. "
+                    "This is an automated instruction, not a menu or human approval.")
         return ("Your finish submission was rejected. Assessment repair is active. "
                 "Correct the identified field while preserving valid parts of the assessment. "
                 "Use existing execution and evidence references. Read relevant evidence or tool guidance "
@@ -128,7 +136,7 @@ class AssessmentRepair:
 class Dispatcher:
     """Dispatch only explicitly installed handlers in declared call order."""
 
-    def __init__(self, protocol, loop, handlers, *, raw_handlers=None, client=None):
+    def __init__(self, protocol, loop, handlers, *, raw_handlers=None, client=None, repair_actions=frozenset()):
         if raw_handlers is None:
             raw_handlers = {}
         require(type(handlers) is dict and all(type(name) is str and callable(handler)
@@ -140,6 +148,7 @@ class Dispatcher:
         self.last_rejection = None
         self.last_results = []
         self.repair = None
+        self.repair_actions = repair_actions
         self.protected_finalization = False
         self.assessment_review = False
         self.protocol = protocol
@@ -178,7 +187,10 @@ class Dispatcher:
                 raise ToolError.from_contract(error) from None
             if arguments["purpose"] == "conclusion":
                 return
-        if self.repair is None:
+        closed = self.protected_finalization or self.assessment_review
+        if not closed and call.name in self.repair.actions:
+            return
+        if self.repair is None or closed and self.repair.actions:
             raise ToolError("finalization_action_blocked",
                 "Assessment review is active. This action was not executed." if self.assessment_review else
                 "Protected finalization is active. This action was not executed.",
@@ -365,7 +377,7 @@ class Dispatcher:
                 if call.name in FINISH_TOOLS:
                     if (handled.outcome in ("invalid", "preflight-rejected") and
                             handled.value.get("disposition") == "correct-and-resubmit"):
-                        self.repair = AssessmentRepair(call, deepcopy(handled.value))
+                        self.repair = AssessmentRepair(call, deepcopy(handled.value), self.repair_actions)
                     elif handled.outcome == "success" and handled.value.get("status") == "accepted":
                         self.repair = None
                 if handled.outcome == "invalid":

@@ -135,7 +135,8 @@ class NativeConversation:
         if repair is not self._repair:
             entering = repair is not None and self._repair is None
             self._repair = repair
-            if entering:
+            # A repair that may still run a test keeps its scenario and evidence.
+            if entering and not repair.actions:
                 self._enter_assessment('assessment-repair')
                 # The exact new rejection is in the appended native exchange;
                 # a later checkpoint always reinstates the latest exact request.
@@ -661,6 +662,8 @@ class NativeConversation:
 
     def _phase_guidance(self):
         """What the model must do now when it may no longer explore."""
+        if self._repair and self._repair.actions:
+            return self._repair.guidance()
         if self._repair:
             return ('Correct finish using the latest rejection and retained evidence. '
                     'This is not a human answer or menu selection.')
