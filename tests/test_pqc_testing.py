@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 from operator_contracts import ContractError, Protocol
+from operator_contracts.modes import SOURCE_OPERATIONS
 
 from attack_harness.composition import MODES, build_task, campaign_mode
 from attack_harness.diagnostics import fatal_diagnostic
@@ -39,8 +40,8 @@ class PQCTestingTest(unittest.TestCase):
         return pqc_campaign(self.protocol, self.root, script, **options)
 
     def test_each_mode_offers_exactly_its_own_tools(self):
-        every = {o["name"] for o in self.protocol.operations()}
-        for name, operations in (("attack-simulation", every - {"engine.connection_probe"}), ("pqc-testing", OPERATIONS)):
+        testing = {o["name"] for o in self.protocol.operations()} - set(SOURCE_OPERATIONS)
+        for name, operations in (("attack-simulation", testing - {"engine.connection_probe"}), ("pqc-testing", OPERATIONS)):
             offered = json.loads(self.protocol.model_tools("anthropic-messages-text-tools-v1", sorted(operations), []))
             self.assertEqual({tool["name"] for tool in offered}, MODES[name].tools, name)
         campaign, _ = self.campaign(lambda host: iter(()))

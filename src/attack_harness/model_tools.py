@@ -14,7 +14,7 @@ from operator_contracts.validation import ORDINARY_LIMIT, safe_argument_path, de
 from .observations import ObservationRejected
 from .pqc import RECORD_PAGE, LevelProgress
 from .runtime import RuntimeStopped
-from .tools import TARGET_ACTIONS, HandlerResult, ToolError
+from .tools import REJECTED, TARGET_ACTIONS, HandlerResult, ToolError
 
 
 INVOCATIONS = ("attempt_execute", "connection_probe")
@@ -39,7 +39,7 @@ class ModelTools:
         self.database_keys = {}
         self.campaign_id = self.client.campaign_id
         inputs = handlers.inputs
-        self.levels = LevelProgress(inputs.bundle())
+        self.levels = LevelProgress(inputs.bundle() or {})
         for entry in inputs.reference_index():
             self.register("reference", {"reference_id": entry["entry_id"],
                 "entry_id": entry["entry_id"]}, handle=entry["entry_id"], available=True)
@@ -49,7 +49,7 @@ class ModelTools:
                 self.register("reference", {"reference_id": identifier, "entry_id": identifier},
                               handle=identifier, available=True)
         # Capabilities are verified startup data, never observation/model content.
-        target = inputs.context()["target"]
+        target = inputs.context().get("target", {})
         for service in target.get("capabilities", {}).get("services", []):
             for policy in service.get("database_tables", []):
                 self.database_keys[service["service_id"] + "/" + policy["id"]] = policy["keys"]
@@ -185,7 +185,7 @@ class ModelTools:
                 handled = self.handlers.attempts.execute(call, body, "engine." + native)
             else:
                 handled = self.handlers.canonical_handlers()[native](body)
-            if handled.outcome in ("invalid", "preflight-rejected"):
+            if handled.outcome in REJECTED:
                 result = HandlerResult(self._remap(handled.value, paths), handled.outcome)
             else:
                 value = self._present(native, body, handled.value, arguments)
@@ -441,6 +441,10 @@ class ModelTools:
             value = dict(status=value["status"], artifact=self.register("artifact",
                 dict(artifact_receipt=value["artifact_receipt"], purpose=value["purpose"]), available=True),
                 purpose=value["purpose"], media_type=artifact["media_type"], size_bytes=artifact["size_bytes"])
+            if self.handlers.task is not None:
+                receipt = result["artifact_receipt"]
+                self.handlers.task.publish(self.handlers.artifacts.artifact(receipt), value["artifact"],
+                    self.register("reference", dict(reference_id=receipt, entry_id=receipt), available=True))
         elif name == "scenario_select":
             # Activation is not a byte read in tool history or an inspected citation.
             return value
@@ -511,6 +515,8 @@ class ModelTools:
             active = json.loads(delivery.response_task)['active_scenario'] if delivery else None
             self.resources[value['record']]['assessment_context'] = dict(
                 scenario_id=active['scenario_id'] if active else None, kind=body['record_kind'], submitted=deepcopy(arguments))
+            if self.handlers.task is not None:
+                value.update(self.handlers.task.note(arguments))
             if delivery and delivery.handoff_rejection and not delivery.handoff_rejection['known_progress'] and body['record_kind'] != 'progress':
                 delivery.handoff_rejection = None  # A malformed historical record was corrected.
             if delivery and body['record_kind'] == 'progress':

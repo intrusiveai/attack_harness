@@ -171,7 +171,7 @@ func TestHarnessEvidencePaginationProcess(t *testing.T) {
 
 func harnessExport(t *testing.T, r *processRun) reporting.Result {
 	t.Helper()
-	output, e := exec.Command(processCLI(t), "report", "--state-root", r.root, "--campaign", "campaign-1").CombinedOutput()
+	output, e := exec.Command(processCLI(t), "export", "--state-root", r.root, "--campaign", "campaign-1", "--output", filepath.Join(t.TempDir(), "result")).CombinedOutput()
 	if e != nil {
 		t.Fatal(e, string(output))
 	}
@@ -298,7 +298,7 @@ func TestHarnessModelBudgetProcess(t *testing.T) {
 					}
 				}
 			}
-			for _, file := range []string{"report.md", "events/000001.jsonl", "result-manifest.json"} {
+			for _, file := range []string{"events/000001.jsonl", "result-manifest.json"} {
 				raw, e := os.ReadFile(filepath.Join(destination, file))
 				if e != nil {
 					t.Fatal(e)
@@ -421,7 +421,7 @@ func TestHarnessEstimatedReservationProcess(t *testing.T) {
 				if err != nil {
 					t.Fatal(err, string(raw))
 				}
-				for _, file := range []string{"report.md", "events/000001.jsonl"} {
+				for _, file := range []string{"result-manifest.json", "events/000001.jsonl"} {
 					raw, err := os.ReadFile(filepath.Join(destination, file))
 					if err != nil || !bytes.Contains(raw, []byte("25020")) {
 						t.Fatal("export lost actual accounting", file, err)
@@ -469,22 +469,13 @@ func TestHarnessNoProgressCorrectionsProcess(t *testing.T) {
 	found, previous := false, false
 	for _, d := range result.WorkflowDiagnostics {
 		if d.Stopping == "no-progress-limit" {
-			found = d.Observed == 10 && d.Limit == 10 && d.Reason == "no_progress_limit" && d.Tool == "" && result.Assessment == nil
+			found = strings.Contains(d.Message(), "10 consecutive turns without recognized progress") && d.Observed == 10 && d.Limit == 10 && d.Reason == "no_progress_limit" && d.Tool == "" && result.Assessment == nil
 		} else if strings.Contains(d.Message(), "top-level uncertainties") {
 			previous = true
 		}
 	}
 	if !found || !previous || len(result.Attempts) != 0 {
 		t.Fatal("lost terminal/preceding cause or unintended dispatch", result.WorkflowDiagnostics)
-	}
-	destination := filepath.Join(t.TempDir(), "export")
-	output, e := exec.Command(processCLI(t), "export", "--state-root", r.root, "--campaign", "campaign-1", "--output", destination).CombinedOutput()
-	if e != nil {
-		t.Fatal(e, string(output))
-	}
-	report, e := os.ReadFile(filepath.Join(destination, "report.md"))
-	if e != nil || !bytes.Contains(report, []byte("10 consecutive turns without recognized progress")) || !bytes.Contains(report, []byte("top-level uncertainties")) {
-		t.Fatal(e, string(report))
 	}
 }
 

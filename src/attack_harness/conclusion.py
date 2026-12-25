@@ -81,7 +81,9 @@ class ConclusionFinalizer:
         reply = self.client.request("engine.finish", arguments,
                                     operation_id=self.client.operation_id("finish"))
         if reply.error is not None:
-            raise ToolError.from_host(reply.error)
+            # Refused files have a limit of their own; the call itself was well formed.
+            refused = "outputs" in arguments and reply.error["code"] == "CONCLUSION_INVALID"
+            raise ToolError.from_host(reply.error, "output-rejected" if refused else "preflight-rejected")
         result = reply.result
         require(result["status"] == "accepted" and result["execution_admission"] == "closed"
                 and result["exit_required"] and result["exit_within_ms"] == 5000

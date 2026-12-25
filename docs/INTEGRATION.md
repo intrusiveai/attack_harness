@@ -84,14 +84,15 @@ layout are documented in [the container specification](../GUEST_ARTIFACT_LAYOUT_
 ## Campaign modes
 
 Operator names each campaign's mode in the engine context. The mode decides the first
-message, the tools the model gets, what `finish` must contain, and which actions may
-follow a refused `finish`. All four are chosen in one place, `MODES` in
+message, the tools the model gets, what `finish` must contain, which actions may follow a
+refused `finish`, and what Harness tells the model between replies. All are chosen in one place, `MODES` in
 [`composition.py`](../src/attack_harness/composition.py); everything else is shared.
 
 | Mode | Tools | `finish` must contain |
 | --- | --- | --- |
 | `attack-simulation` | Attempts, injections, snapshots, artifacts, records, reading and `finish` | An assessment |
 | `pqc-testing` | `connection_test`, `listener_probe`, `scenario_select`, `reference_read`, `observation_read`, `record_progress`, `finish` | An assessment with one PQC result per scenario |
+| `code-review`, `artifact-generation` | `source_list`, `source_search`, `source_read` where the campaign has source; `reference_read`, `record_progress`, `artifact_publish`, `finish_outputs` | The files the task asks for |
 
 Harness stops at startup with the reason `unsupported_mode` when it does not know the
 mode. It uses the system prompt Operator sends and holds no prompt or rules for a mode.
@@ -99,7 +100,7 @@ The prompt shipped in the image is part of the release format only.
 
 ## Post-quantum cryptography testing
 
-Operator's [PQC guide](https://github.com/intrusiveai/operator_sandbox/blob/7bf78c5d99f8924433632b6361a5e7912cb444fd/docs/PQC_TESTING.md)
+Operator's [PQC guide](https://github.com/intrusiveai/operator_sandbox/blob/4c35462d6a8f2d3775707072c528d1ddfdb9d34e/docs/PQC_TESTING.md)
 explains the requirements, results and report. Harness runs the tests and assesses each
 interface; it never contacts Interceptor.
 
@@ -134,6 +135,39 @@ records. When Operator refuses a result, the model gets the reason and may run t
 test or change the result. It is told not to submit the same result again. Once the
 campaign's remaining capacity is reserved for finishing, no new test can start, and
 missing tests are listed under `missing_levels`.
+
+## Tasks without a live target
+
+Operator's [review guide](https://github.com/intrusiveai/operator_sandbox/blob/4c35462d6a8f2d3775707072c528d1ddfdb9d34e/docs/CODE_REVIEW.md)
+explains the commands, the files and what is sent to the model provider. These campaigns
+have no bundle, target, scenario or feedback.
+
+**First message.** It is Operator's brief, unchanged. A new task needs no Harness change.
+
+**Source.** The model selects files and folders only by IDs Operator gave it. Harness
+passes each request to Operator's frozen copy, marks the result as evidence, and never
+opens a path.
+
+**Files.** The model publishes content with `artifact_publish` and names it with
+`finish_outputs`. Harness writes nothing. When Operator refuses a file, the model gets
+the reason and keeps all its tools to correct it. Refused files count against
+`max_rejected_outputs`, not against the limit on malformed calls. Reaching it ends the
+campaign with `rejected-output-limit`.
+
+**Progress.** A turn makes progress when it brings a new source result, a new part of a
+reference, a new note or new published content. Repeating any of them does not count.
+
+**Long tasks.** When a conversation becomes too long, a fresh one starts with the brief
+and:
+
+- the model's accepted notes (`record_progress`), newest first to be kept;
+- the files and lines it has read, without their text;
+- a list of the content it published, which `reference_read` can open again;
+- what its last source calls returned, because it has not answered them yet.
+
+Anything left out for size is counted. After much reading without a note, results carry a
+reminder to save one. When only enough capacity to finish is left, listing and searching
+stop, while reading, notes and publishing continue.
 
 ## Ordinary execution
 

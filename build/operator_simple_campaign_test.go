@@ -236,7 +236,7 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 				if mode == "exhausted" && len(r.provider.requests) != 5 {
 					t.Fatal("wrong invalid limit", len(r.provider.requests))
 				}
-				for _, verb := range []string{"inspect", "report", "export"} {
+				for _, verb := range []string{"inspect", "export"} {
 					args := []string{verb, "--state-root", r.root, "--campaign", "campaign-1"}
 					destination := filepath.Join(t.TempDir(), "export")
 					if verb == "export" {
@@ -255,7 +255,7 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 						}
 						t.Log("user-visible stopping reason:", info.Diagnostic.Message())
 					}
-					if verb == "report" || verb == "export" {
+					if verb == "export" {
 						var rr reporting.Receipt
 						if json.Unmarshal(raw, &rr) != nil {
 							t.Fatal(string(raw))
@@ -302,15 +302,9 @@ func TestHarnessSimpleCampaignProcess(t *testing.T) {
 								t.Fatal("stopping cause lost", terminal)
 							}
 						}
-						if verb == "export" && mode == "exhausted" {
-							markdown, e := os.ReadFile(filepath.Join(destination, "report.md"))
-							if e != nil {
-								t.Fatal(e)
-							}
-							for _, text := range []string{"5 invalid tool calls (configured limit 5)", "No final assessment was committed", "Preceding tool rejection (separate from the stopping cause)"} {
-								if !bytes.Contains(markdown, []byte(text)) {
-									t.Fatalf("report missing %q: %s", text, markdown)
-								}
+						if mode == "exhausted" {
+							if said := report.WorkflowDiagnostics[5].Message(); !strings.Contains(said, "5 invalid tool calls (configured limit 5)") {
+								t.Fatal("the stopping cause is not explained", said)
 							}
 							data, e := os.ReadFile(filepath.Join(destination, "result-manifest.json"))
 							if e != nil || !bytes.Contains(data, []byte("invalid-call-limit")) {
