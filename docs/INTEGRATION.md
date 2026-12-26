@@ -100,7 +100,7 @@ The prompt shipped in the image is part of the release format only.
 
 ## Post-quantum cryptography testing
 
-Operator's [PQC guide](https://github.com/intrusiveai/operator_sandbox/blob/4c35462d6a8f2d3775707072c528d1ddfdb9d34e/docs/PQC_TESTING.md)
+Operator's [PQC guide](https://github.com/intrusiveai/operator_sandbox/blob/46986562634a8773409b9f68cd5149ed2c35f996/docs/PQC_TESTING.md)
 explains the requirements, results and report. Harness runs the tests and assesses each
 interface; it never contacts Interceptor.
 
@@ -138,9 +138,11 @@ missing tests are listed under `missing_levels`.
 
 ## Tasks without a live target
 
-Operator's [review guide](https://github.com/intrusiveai/operator_sandbox/blob/4c35462d6a8f2d3775707072c528d1ddfdb9d34e/docs/CODE_REVIEW.md)
+Operator's [review guide](https://github.com/intrusiveai/operator_sandbox/blob/46986562634a8773409b9f68cd5149ed2c35f996/docs/CODE_REVIEW.md)
 explains the commands, the files and what is sent to the model provider. These campaigns
-have no bundle, target, scenario or feedback.
+have no bundle, target or feedback. A review can be given the customer's own notes and
+scenarios to answer from the code. They are references that Operator's brief explains, so
+Harness treats them like any other.
 
 **First message.** It is Operator's brief, unchanged. A new task needs no Harness change.
 
@@ -160,7 +162,8 @@ reference, a new note or new published content. Repeating any of them does not c
 **Long tasks.** When a conversation becomes too long, a fresh one starts with the brief
 and:
 
-- the model's accepted notes (`record_progress`), newest first to be kept;
+- the model's accepted notes (`record_progress`, which holds only a summary and a
+  decision here), newest first to be kept;
 - the files and lines it has read, without their text;
 - a list of the content it published, which `reference_read` can open again;
 - what its last source calls returned, because it has not answered them yet.
