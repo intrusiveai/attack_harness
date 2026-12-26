@@ -51,6 +51,11 @@ class TaskTest(unittest.TestCase):
             campaign, _ = self.campaign(lambda host: iter(()), mode=mode, operations=operations)
             offered = json.loads(self.protocol.model_tools("anthropic-messages-text-tools-v1", sorted(operations), []))
             self.assertEqual({tool["name"] for tool in offered}, set(campaign.handlers.raw_handlers()), mode)
+            # What the model reads about a tool names no tool that it does not have.
+            for elsewhere in ("scenario_select", "attempt_execute", "observation_read", "record_hypothesis"):
+                self.assertNotIn(elsewhere, json.dumps(offered))
+            notes = next(tool for tool in offered if tool["name"] == "record_progress")
+            self.assertEqual(set(notes["input_schema"]["properties"]), {"summary", "decision"})
         for name in ("attack-simulation", "pqc-testing"):
             self.assertFalse(MODES[name].tools & {"finish_outputs", "source_list", "source_search", "source_read"})
 
