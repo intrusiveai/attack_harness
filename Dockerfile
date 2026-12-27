@@ -20,7 +20,6 @@ RUN python3 -m pip install --no-index --no-deps --no-compile --require-hashes \
 
 COPY bootstrap.py /source/bootstrap.py
 COPY src/attack_harness /source/src/attack_harness
-COPY assets/default-system-prompt.txt /source/assets/default-system-prompt.txt
 COPY native/confinement.c native/live_allowlist.h /source/native/
 COPY build/compile_native.py build/prepare_release.py build/contract-lock.json /source/build/
 COPY build/context/contracts /source/contracts
@@ -29,7 +28,7 @@ RUN --network=none PYTHONPATH=/release/opt/operator/engine/lib:/source/src:/sour
     python3 /source/build/prepare_release.py \
       --source-root /source --contract-package /source/contracts \
       --contract-lock /source/build/contract-lock.json --output /release \
-      --platform "$TARGETPLATFORM" --prompt /source/assets/default-system-prompt.txt
+      --platform "$TARGETPLATFORM"
 RUN --network=none python3 /source/build/compile_native.py
 RUN install -m 0444 /out/_confinement.abi3.so \
       /release/opt/operator/engine/lib/_confinement.abi3.so

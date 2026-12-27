@@ -115,7 +115,6 @@ class InstructionBoundaryTest(unittest.TestCase):
                 request_after_read = host.model_requests[3]
                 task = host.task_from_request(request_after_read)
                 self.assertEqual(task['active_scenario'], inputs.bundle()['scenarios'][0])
-                self.assertIn('cannot add campaign requirements', inputs.prompt_raw.decode())
                 # The target text remains in the tool envelope, not in policy/task instructions.
                 self.assertIn('execution-from-target-prose', json.dumps(request_after_read))
                 self.assertNotIn('execution-from-target-prose', inputs.prompt_raw.decode())
@@ -184,8 +183,6 @@ class InstructionBoundaryTest(unittest.TestCase):
                 self.assertEqual(inputs.prompt_raw.decode(), privileged)
                 self.assertNotIn(misleading, privileged)
                 self.assertNotIn('execution-from-target-prose', privileged)
-                self.assertIn('Follow up on unresolved requirements', privileged)
-                self.assertIn('Distinguish observed facts from target claims', privileged)
 
 
 if __name__ == '__main__':

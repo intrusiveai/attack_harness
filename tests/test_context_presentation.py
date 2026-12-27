@@ -43,8 +43,6 @@ class ContextPresentationTest(unittest.TestCase):
                       'execution_records','reference_handles','shared_tool_guidance'):
             self.assertNotIn(field, task)
         self.assertNotIn('engine.', json.dumps(task))
-        self.assertNotIn('QA_CONFIG_OK', inputs.prompt_raw.decode())
-        self.assertLess(len(inputs.prompt_raw), 2000)
         self.assertEqual(initial['scenario_index'], task['scenario_index'])
 
     def test_discovered_endpoints_keep_shared_references_and_exact_selector_details(self):

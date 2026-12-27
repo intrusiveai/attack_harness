@@ -8,8 +8,7 @@ from pathlib import Path
 
 FIXED = (
     ".dockerignore", "Dockerfile", "bootstrap.py", "requirements-runtime.lock",
-    "assets/default-system-prompt.txt", "build/compile_native.py",
-    "build/contract-lock.json", "build/prepare_release.py",
+    "build/compile_native.py", "build/contract-lock.json", "build/prepare_release.py",
     "native/confinement.c", "native/live_allowlist.h",
 )
 

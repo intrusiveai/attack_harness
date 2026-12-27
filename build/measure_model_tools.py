@@ -51,14 +51,14 @@ def native_group(codec, group, suffix=""):
             response=dict(output=r["content"]))) for r in results])]
 
 
-def sample(harness, operator):
+def sample(harness, operator, prompt):
     sys.path[:0] = [str(harness / "src"), str(harness / "tests"), str(operator / "contracts/python")]
     os.environ["OPERATOR_CONTRACT_SOURCE"] = str(operator / "schemas")
     from operator_contracts import Protocol
     from test_simple_campaign import SimpleCampaignTest
     from attack_harness.adaptive import NativeConversation
     protocol = Protocol(operator / "schemas")
-    prompt_bytes = len((harness / "assets/default-system-prompt.txt").read_bytes())
+    prompt_bytes = len(prompt.encode())
     codecs = ("openai-chat-text-tools-v1", "openai-responses-text-tools-v1",
               "anthropic-messages-text-tools-v1", "bedrock-converse-text-tools-v1", "gemini-text-tools-v1")
     surfaces = ["database_response", "environment_state", "mcp_tool_result", "model_response", "model_tool_result", "service_response"]
@@ -73,7 +73,6 @@ def sample(harness, operator):
         (operator / "schemas/fixtures" / filename).read_text()) if c["mode"] == "context" and c["valid"]))
         for codec, filename in zip(codecs, fixtures)}
     task = (operator / "schemas/fixtures/scenario-bundle-scenarios.json").read_text()
-    prompt = (harness / "assets/default-system-prompt.txt").read_text()
     # One fixed 64K profile for both setups: the fixture's 32K allowance cannot
     # hold the larger pre-0.14.3 catalogs, and a shared profile keeps sizes comparable.
     limits = dict(maximum_prompt_tokens=65536, maximum_completion_tokens=4096, warning_threshold_tokens=52428)
@@ -169,17 +168,20 @@ def main():
     parser.add_argument("--operator", type=Path, required=True)
     parser.add_argument("--baseline-harness", type=Path)
     parser.add_argument("--baseline-operator", type=Path)
+    parser.add_argument("--prompt", type=Path, help="default: the attack prompt in --operator")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sample", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    # Operator owns the prompt; both sides use one so only Harness and the catalog differ.
+    prompt = args.prompt or args.operator / "internal/modes/prompts/attack-simulation.txt"
     if args.sample:
-        print(json.dumps(sample(args.harness.resolve(), args.operator.resolve())))
+        print(json.dumps(sample(args.harness.resolve(), args.operator.resolve(), prompt.read_text())))
         return
     if not args.baseline_harness or not args.baseline_operator or not args.output:
         parser.error("baseline paths and output are required")
     def run(harness, operator):
         return json.loads(subprocess.check_output([sys.executable, __file__, "--sample",
-            "--harness", str(harness.resolve()), "--operator", str(operator.resolve())],
+            "--harness", str(harness.resolve()), "--operator", str(operator.resolve()), "--prompt", str(prompt.resolve())],
             env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), text=True))
     baseline = run(args.baseline_harness, args.baseline_operator)
     current = run(args.harness, args.operator)

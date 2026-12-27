@@ -1,31 +1,31 @@
 {
   "product": "attack_harness",
   "source_repository": "intrusiveai-engineering/releases",
-  "source_revision": "d00947dab2c6f50357246aeaa6931f4fa99bfffa",
+  "source_revision": "07afeab1c5ed477c44d5ff0cd5afaea2b2418422",
   "working_tree": false,
   "sha256": {
     "cmd/catalog-publisher/main.go": "6615634b623aacc0fe6e7727eb5127fd277f93f653f14258b41d24049316053a",
-    "docs/gateway-compatibility.md": "4c9b01297a31ecc3575407ccffe39e716827d2812d30b892edbe68e226d2fb4f",
+    "docs/gateway-compatibility.md": "616855c5399663804bf2a2bf4434190118f7a2fd9b4ec99bc83d8379d6e23106",
     "docs/release-notes.md": "cb5e85282242f68d556d8e1052ee3b600b5690fcaf194196fbdb64448dbc5e09",
     "go.mod": "84f574162ff04d9baf2d2deb95678ac6497fcfa8892aab60d77ea6073f2b78f4",
-    "internal/catalog/gateway.go": "9daa3a176c5c944182f7c145c8d01c6ef27130586a198af34db11ff786a7e67a",
-    "internal/catalog/gateway_test.go": "8b9e411d1d796a59fde97e085bdce5d0dff6ce4c807bd5937dc5216bf70bfb77",
-    "internal/catalog/merge.go": "e263bdf2687c6d38f4df4c406b6279aaf7e645c0d05788769178128844350682",
+    "internal/catalog/gateway.go": "d7fb8025d271e0360c8092604b66fa30455f1b5294df22e4bb90443a9d9f53a6",
+    "internal/catalog/gateway_test.go": "083999351b84c85d7e35865b2c07d63a255da0858f97d71500446bbdb4f0619c",
+    "internal/catalog/merge.go": "93c7e07319f5bf59507fab81f65f7878e1571ea5d4be782dcb9da0e7d4c1a639",
     "internal/catalog/merge_test.go": "57d97f07a6f0a2c717b8748f93b4d0ad9f300cda4f95ec86ac59ddd0d0af4585",
-    "internal/catalog/model.go": "00f6e0ded285feae7ff2dd621d9bc6d0beb085961d62b1b452ab0f74a6282027",
-    "internal/catalog/notes.go": "1d16e7d69660a613a4f67c6ffd49e70cde1c9971e33e386d44d1b4c9238f7d29",
-    "internal/catalog/notes_test.go": "38a2a4604a7f44d2ee9074bd5b0d3f23101654178dc73e7cebfd25446ef9c03f",
-    "internal/catalogcli/run.go": "b5fd4d16b12963e9009b44691a2adb11c103f642cc1e0191eadaf20061a8a3bb",
-    "publication/README.md": "44178442255530077f693b22732d3bb35d17d8e3e60ae1043cac910879c2f772",
-    "publication/examples/publish-catalog.yml": "b5115856538a6256d632a5615756bc5c79589e8a19f81fd00a5f80fe1376c33f",
-    "scripts/publish-catalog.sh": "f3fe3879d05d363b6b73f0fee8c23dec67520f72178e10fa213ad06bbf06060d",
+    "internal/catalog/model.go": "431d91cd7ff9bf6ae4909c720f817f67807377fa3318b7af9304f2ed4ca51c5c",
+    "internal/catalog/notes.go": "f0ff9e92e6b4e5d1d753786987d6df0391b1e1f9ad6bb113163a405de056bd31",
+    "internal/catalog/notes_test.go": "1b039c334db6b17289a4a8e944207e0f3a90468085e26ec151ec8a4a85041cd5",
+    "internal/catalogcli/run.go": "d66094bfa41f2d82d4984f3275b4271464064cb9a823f83b08b9c4555dac6f73",
+    "publication/README.md": "ee6f6bfa398ccf40cdcb016948040aa57e61e06094368929e5757aa35463c00b",
+    "publication/examples/publish-catalog.yml": "49c2f74b9759ba3d980f892b0d4842d97884342fbd85608e06858634f69d1d13",
+    "scripts/publish-catalog.sh": "f7554eb8ca3abaa5ca452acba17a00a2ff536ce9fc18ac4fd93dc1185f63a8d0",
     "scripts/tests/fake_s3.py": "00e1d71b1a3e77bacaf3b0966a5622256443de06adebd068253f641541ac671e",
-    "scripts/tests/test_catalog.py": "54483eabecb5ecfebfd87e3cfe3658f1bb7153f7c9705c9ff9a8574abe5c1187"
+    "scripts/tests/test_catalog.py": "361b4ef58d63fa5ff1d513d9dabaed3defeced00f30d3b06b1764ad37e513316"
   },
   "local_overrides": {
     "publication/README.md": {
-      "sha256": "bb8462d3a8d37305e227515e6988bf6dde47cab25bb03beb97933e37719ba40b",
-      "reason": "Product-specific catalog, release-notes and gateway compatibility publication instructions; preserve the context-based OIDC template."
+      "sha256": "d0d2a37a3e2acb6144d9140f0869000fd8b68ba41960517ebf6864445e7cb995",
+      "reason": "Product-specific catalog and release-notes publication instructions; preserve the context-based OIDC template."
     }
   }
 }

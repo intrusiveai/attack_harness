@@ -95,8 +95,7 @@ refused `finish`, and what Harness tells the model between replies. All are chos
 | `code-review`, `artifact-generation` | `source_list`, `source_search`, `source_read` where the campaign has source; `reference_read`, `record_progress`, `artifact_publish`, `finish_outputs` | The files the task asks for |
 
 Harness stops at startup with the reason `unsupported_mode` when it does not know the
-mode. It uses the system prompt Operator sends and holds no prompt or rules for a mode.
-The prompt shipped in the image is part of the release format only.
+mode. It uses the system prompt Operator sends; the image holds no prompt or rules for a mode.
 
 ## Post-quantum cryptography testing
 

@@ -2,8 +2,6 @@
 !Dockerfile
 !bootstrap.py
 !requirements-runtime.lock
-!assets/
-!assets/default-system-prompt.txt
 !src/
 !src/attack_harness/
 !src/attack_harness/*.py

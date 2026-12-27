@@ -17,7 +17,7 @@ from scenario_loading_fixture import run_loading, loading_bundle
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--contract-source', type=Path, default=Path(os.environ.get('OPERATOR_CONTRACT_SOURCE', '../operator_sandbox/schemas')))
-    parser.add_argument('--prompt', type=Path, default=Path('assets/default-system-prompt.txt'))
+    parser.add_argument('--prompt', type=Path, default=Path('../operator_sandbox/internal/modes/prompts/attack-simulation.txt'))
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     protocol = Protocol(args.contract_source)

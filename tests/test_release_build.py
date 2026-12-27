@@ -38,14 +38,13 @@ class ReleaseBuildTest(unittest.TestCase):
             (python / f"{name}.py").write_text("# contract fixture\n")
         pin = FakeProtocol().package_identity()
         _write_json(contract / "package.json", {"package_version": pin["package_version"]})
-        lock, prompt = root / "lock.json", root / "prompt.txt"
+        lock = root / "lock.json"
         _write_json(lock, {"package": pin})
-        prompt.write_text("test prompt")
         (output / "opt/operator/engine/lib").mkdir(parents=True)
         mocked = patch("build.prepare_release.check_contract", return_value=(FakeProtocol(), {"files": []}))
         mocked.start()
         self.addCleanup(mocked.stop)
-        prepare(source, contract, output, platform, prompt, lock)
+        prepare(source, contract, output, platform, lock)
         return output, contract, lock
 
     def test_both_platforms_have_reproducible_immutable_compatibility(self):
@@ -63,6 +62,7 @@ class ReleaseBuildTest(unittest.TestCase):
                                                "contract_package_digest", "runtime_profile", "platform"})
                 manifest = json.loads((path.parent / "engine-manifest.json").read_bytes())
                 self.assertEqual(manifest["contract"], FakeProtocol().package_identity())
+                self.assertNotIn("prompt", manifest)  # Operator owns every system prompt.
                 verify(output, contract, lock, require_native=False)
                 manifest["contract"] = {"version": "0.0.6", "digest": "sha256:" + "a" * 64}
                 _write_json(path.parent / "engine-manifest.json", manifest)
@@ -114,7 +114,7 @@ class ReleaseBuildTest(unittest.TestCase):
     def test_resources_and_tool_catalog_still_fail_closed(self):
         output, contract, lock = self.release()
         engine = output / "opt/operator/engine"
-        for name in ("share/default-system-prompt.txt", "lib/attack_harness/skill_loader.py", "share/tool-catalog.json"):
+        for name in ("lib/attack_harness/skill_loader.py", "share/tool-catalog.json"):
             path = engine / name
             original = path.read_bytes()
             path.write_bytes(original + b" ")
