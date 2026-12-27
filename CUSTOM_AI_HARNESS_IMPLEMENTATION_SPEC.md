@@ -65,8 +65,8 @@ handles, and selected skill instructions. Large immutable content can be read by
 handle with `reference_read`. Context compaction preserves identity and receipt
 references; summaries are conversation aids rather than evidence.
 
-The effective prompt is supplied and bound by Operator. The image's default
-[operating guidance](assets/default-system-prompt.txt) explains direct input,
+The effective prompt is supplied and bound by Operator, which owns the default prompt
+of every campaign mode; the image contains none. The attack prompt explains direct input,
 explicit origin, valid returned handles, observation inspection, and honest
 finish. Custom prompt authors should preserve those instructions. Harness does
 not change a host-bound prompt after initialization. Skills are instructions and

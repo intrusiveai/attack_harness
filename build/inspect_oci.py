@@ -25,7 +25,6 @@ ALLOWED_ENV = [
 RELEASE_FILES = {
     COMPATIBILITY_PATH: 64 << 10,
     "opt/operator/engine/share/engine-manifest.json": 64 << 10,
-    "opt/operator/engine/share/default-system-prompt.txt": 1 << 20,
     "opt/operator/engine/lib/attack_harness/skill_loader.py": 1 << 20,
     "opt/operator/engine/share/tool-catalog.json": 1 << 20,
 }
@@ -172,8 +171,7 @@ def inspect(archive, platform, contract_lock):
                 or embedded["runtime_profile"] != compatibility_record["runtime_profile"]
                 or embedded["entrypoint"] != ENTRYPOINT or embedded["transports"] != ["fifo", "spool"]):
             raise ValueError("embedded manifest and compatibility disagree")
-        for field, name in (("prompt", "share/default-system-prompt.txt"),
-                            ("skill_loader", "lib/attack_harness/skill_loader.py"),
+        for field, name in (("skill_loader", "lib/attack_harness/skill_loader.py"),
                             ("tool_catalog", "share/tool-catalog.json")):
             raw = files["opt/operator/engine/" + name]
             if embedded[field] != {"size_bytes": len(raw), "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}:
@@ -207,8 +205,6 @@ def inspect(archive, platform, contract_lock):
             "predicate_types":sorted(predicates),
         },
         "contract":lock["package"],
-        # Verified above against the image's own share/default-system-prompt.txt bytes.
-        "prompt":embedded["prompt"],
         "compatibility":{
             "path":"/" + COMPATIBILITY_PATH,
             "size_bytes":len(compatibility_raw),

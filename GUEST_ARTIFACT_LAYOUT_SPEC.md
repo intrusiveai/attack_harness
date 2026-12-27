@@ -3,7 +3,7 @@
 Attack Harness v0.1.4 is an immutable Linux OCI image for `linux/amd64` and
 `linux/arm64`, launched by Operator under runtime profile `operator-container/v1`.
 The image contains the Python runtime, fixed Harness code, native confinement
-module, default prompt, and the exact shared contract package. Operator provides
+module, and the exact shared contract package. Operator provides the system prompt,
 campaign inputs and transports and retains durable outputs outside the guest.
 
 The [integration guide](docs/INTEGRATION.md#locked-contract-and-runtime) specifies
@@ -55,7 +55,6 @@ skills, writable work, and target responses are never code or module search path
     compatibility.json
     engine-manifest.json
     runtime-config.json
-    default-system-prompt.txt
     tool-catalog.json
     schemas/
       package.json
@@ -111,7 +110,7 @@ These names do not imply an external record lookup. The shared
 is authoritative.
 
 `engine-manifest.json` binds platform, runtime profile, contract identity, fixed
-entrypoint, transports, and exact prompt/skill-loader/tool-catalog resource
+entrypoint, transports, and exact skill-loader/tool-catalog resource
 sizes and digests. `runtime-config.json` supplies the fixed package identity and
 skill-loader digest to the entrypoint. Host and guest validate these bindings;
 re-encoding a resource changes its raw identity.

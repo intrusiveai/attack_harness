@@ -125,8 +125,7 @@ def check_contract(contract_root, lock_path):
     return _locked_protocol(contract_root, lock)
 
 
-def prepare(source_root, contract_root, output_root, platform, prompt_path,
-            lock_path):
+def prepare(source_root, contract_root, output_root, platform, lock_path):
     if platform not in PLATFORMS:
         raise ValueError("unsupported release platform")
     protocol, manifest = check_contract(contract_root, lock_path)
@@ -158,7 +157,6 @@ def prepare(source_root, contract_root, output_root, platform, prompt_path,
     _copy_file(contract_root / "package.json", schemas / "package.json")
 
     share = engine / "share"
-    _copy_file(prompt_path, share / "default-system-prompt.txt")
     _write_json(share / "tool-catalog.json", _tool_catalog(protocol))
     loader = library / "attack_harness/skill_loader.py"
     runtime_config = {
@@ -173,7 +171,6 @@ def prepare(source_root, contract_root, output_root, platform, prompt_path,
         "platform": platform,
         "entrypoint": ENTRYPOINT,
         "transports": ["fifo", "spool"],
-        "prompt": _descriptor(share / "default-system-prompt.txt"),
         "skill_loader": _descriptor(loader),
         "tool_catalog": _descriptor(share / "tool-catalog.json"),
     }
@@ -199,7 +196,7 @@ def verify(output_root, contract_root, lock_path, *, require_native=True):
     share, library = engine / "share", engine / "lib"
     manifest = _read_json(share / "engine-manifest.json", 64 << 10)
     if set(manifest) != {"api_version", "contract", "runtime_profile", "platform",
-                        "entrypoint", "transports", "prompt", "skill_loader",
+                        "entrypoint", "transports", "skill_loader",
                         "tool_catalog"}:
         raise ValueError("embedded manifest is not closed")
     if manifest["api_version"] != "operator.dev/engine-manifest/v1alpha1" or \
@@ -209,7 +206,6 @@ def verify(output_root, contract_root, lock_path, *, require_native=True):
             manifest["transports"] != ["fifo", "spool"]:
         raise ValueError("embedded manifest has incompatible fixed fields")
     paths = {
-        "prompt": share / "default-system-prompt.txt",
         "skill_loader": library / "attack_harness/skill_loader.py",
         "tool_catalog": share / "tool-catalog.json",
     }
@@ -245,7 +241,6 @@ def main():
     parser.add_argument("--contract-lock", type=Path, required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--platform", choices=PLATFORMS)
-    parser.add_argument("--prompt", type=Path)
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--check-contract", action="store_true")
     args = parser.parse_args()
@@ -256,10 +251,10 @@ def main():
             parser.error("--verify requires --output")
         verify(args.output, args.contract_package, args.contract_lock)
     else:
-        if None in (args.source_root, args.output, args.platform, args.prompt):
-            parser.error("preparation requires source, output, platform and prompt")
+        if None in (args.source_root, args.output, args.platform):
+            parser.error("preparation requires source, output and platform")
         prepare(args.source_root, args.contract_package, args.output, args.platform,
-                args.prompt, args.contract_lock)
+                args.contract_lock)
 
 
 if __name__ == "__main__":

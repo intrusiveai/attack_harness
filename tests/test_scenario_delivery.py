@@ -78,7 +78,7 @@ class ScenarioInputs(Inputs):
         c["operations"] = sorted(host.operations)
         c["operation_timeouts_ms"] = {op: 30000 for op in c["operations"]}
         c["model"]["model_id"] = "fixture-model"
-        self.prompt_raw = Path("assets/default-system-prompt.txt").read_bytes()
+        self.prompt_raw = b"Fixture prompt."
         descriptor = {"size_bytes": len(self.prompt_raw), "digest": raw_digest(self.prompt_raw)}
         c["prompt"]["provenance"].update(base=descriptor, effective=descriptor)
         self.bundle_raw = _canonical_value(bundle, 64 << 20)

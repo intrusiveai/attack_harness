@@ -75,22 +75,25 @@ func LookupProduct(id string) (Product, error) {
 	return Product{}, fmt.Errorf("unsupported catalog product %q", id)
 }
 
-// UsesGatewayCompatibility reports whether the hosted model gateway accepts this product's releases.
-func (p Product) UsesGatewayCompatibility() bool {
-	return p.ID == "operator_sandbox" || p.ID == "attack_harness"
+// UsesModelGateway reports whether this product's releases publish files for the
+// hosted model gateway. Operator Sandbox owns every system prompt and tool the
+// gateway accepts, so only its releases do.
+func (p Product) UsesModelGateway() bool {
+	return p.ID == "operator_sandbox"
 }
 
 type Entry struct {
-	ReleaseNotes               *ReleaseNotes         `json:"release_notes,omitempty"`
-	GatewayCompatibility       *GatewayCompatibility `json:"gateway_compatibility,omitempty"`
-	InterceptorContractVersion ContractVersion       `json:"interceptor_contract_version,omitempty"`
-	ContractPackageVersion     ContractVersion       `json:"contract_package_version,omitempty"`
-	Version                    string                `json:"version"`
-	Latest                     bool                  `json:"latest"`
-	Tags                       []string              `json:"tags,omitempty"`
-	Artifacts                  []Artifact            `json:"artifacts,omitempty"`
-	Image                      string                `json:"image,omitempty"`
-	Digest                     string                `json:"digest,omitempty"`
+	ReleaseNotes               *ReleaseNotes   `json:"release_notes,omitempty"`
+	GatewayCompatibility       *GatewayFile    `json:"gateway_compatibility,omitempty"`
+	GatewaySample              *GatewayFile    `json:"gateway_sample,omitempty"`
+	InterceptorContractVersion ContractVersion `json:"interceptor_contract_version,omitempty"`
+	ContractPackageVersion     ContractVersion `json:"contract_package_version,omitempty"`
+	Version                    string          `json:"version"`
+	Latest                     bool            `json:"latest"`
+	Tags                       []string        `json:"tags,omitempty"`
+	Artifacts                  []Artifact      `json:"artifacts,omitempty"`
+	Image                      string          `json:"image,omitempty"`
+	Digest                     string          `json:"digest,omitempty"`
 }
 
 type Artifact struct {
@@ -140,11 +143,22 @@ func Validate(index Index, product Product) error {
 			}
 		}
 		if gateway := release.GatewayCompatibility; gateway != nil {
-			if !product.UsesGatewayCompatibility() {
-				return errors.New("gateway_compatibility is only supported for Operator and Attack Harness")
+			if !product.UsesModelGateway() {
+				return errors.New("gateway_compatibility is only supported for Operator Sandbox")
 			}
-			if !sha256Pattern.MatchString(gateway.SHA256) || gateway.URL != GatewayCompatibilityURL(product.ID, release.Version, gateway.SHA256) || len(gateway.URL) > 1024 {
+			if !gateway.identifies(product.ID, release.Version) {
 				return fmt.Errorf("releases[%d].gateway_compatibility must identify this product/version's file with a matching SHA-256 URL", position)
+			}
+		}
+		if sample := release.GatewaySample; sample != nil {
+			if !product.UsesModelGateway() {
+				return errors.New("gateway_sample is only supported for Operator Sandbox")
+			}
+			if release.GatewayCompatibility == nil {
+				return fmt.Errorf("releases[%d].gateway_sample requires gateway_compatibility; the model gateway ignores releases without it", position)
+			}
+			if !sample.identifies(product.ID, release.Version) {
+				return fmt.Errorf("releases[%d].gateway_sample must identify this product/version's file with a matching SHA-256 URL", position)
 			}
 		}
 		if release.ContractPackageVersion != "" {

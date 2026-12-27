@@ -331,11 +331,8 @@ identify the repository, environment, tag, and workflow file.
    approve the deployment after reviewing the candidate's build evidence.
 3. Wait for the **catalog run** to succeed. It verifies the candidate's source,
    successful native build jobs, published image digest, and shared contract
-   identity retained from both platform images. It also publishes the model
-   gateway compatibility file: the SHA-256 of `share/default-system-prompt.txt` as
-   embedded in the image, which both platform build inspections verified against
-   the image's own bytes. The INTRUSIVE.AI model gateway reads it from the catalog
-   to recognise this release's prompt. The parent build
+   identity retained from both platform images. Harness publishes no model gateway
+   file; Operator owns the prompts and publishes the only one. The parent build
    dispatches this run but does not wait for completion; a green parent run alone
    does not mean that the catalog has been updated.
 4. Download `candidate.json` and `release-index-entry.json` from the prerelease.
@@ -344,9 +341,7 @@ identify the repository, environment, tag, and workflow file.
    tag, and the same index digest. Confirm `contract_package_version` equals the
    package version in both platform build reports and embedded compatibility
    files, matching [the contract lock](../../build/contract-lock.json) from the
-   release checkout. Confirm its `gateway_compatibility.url` returns
-   `{"prompts":["<sha256>"],"schema_version":1,"tools":{}}` whose hash matches the
-   `prompt` digest in both platforms' `candidate.json` evidence. It must remain
+   release checkout. The entry has no `gateway_compatibility` field. It must remain
    absent from the stable listing on the [releases website](https://releases.intrusive.ai/).
 
 The rolling image `ghcr.io/intrusiveai/attack_harness:v1.2.3` is convenient for QA
@@ -436,10 +431,9 @@ image digests to identify the published bytes; they are not compatibility record
 4. Open the **publish release catalog** run at `v1.2.3`, approve its `production`
    deployment when prompted, and wait for success. This is a separate run from
    the candidate catalog publication. It checks the notes against the promoted
-   bytes, snapshots and validates them and the gateway file with `catalog prepare`
+   bytes, snapshots and validates them with `catalog prepare`
    before AWS access, then verifies uploaded/public files before publishing their
-   catalog links. The gateway file comes from the same retained evidence, so it is
-   byte-identical to the candidate's, as the publisher requires.
+   catalog links.
 5. Confirm the public catalog has a final `v1.2.3` entry with `tags: ["release"]`,
    image `ghcr.io/intrusiveai/attack_harness:v1.2.3`, the tested index digest,
    and the candidate's unchanged `contract_package_version`.
@@ -515,11 +509,11 @@ stable list.
 ## Verify locally and update the publisher
 
 The reviewed bundle in `tools/release-publisher` comes from releases commit
-`d00947dab2c6f50357246aeaa6931f4fa99bfffa`. Its `publisher-source.json` records the
+`07afeab1c5ed477c44d5ff0cd5afaea2b2418422`. Its `publisher-source.json` records the
 upstream revision and per-file SHA-256 hashes. Its `local_overrides` section
 records the product-specific documentation adjustment. Executable publisher files
-retain their upstream identities; this repository publishes its catalog, notes and
-model gateway compatibility files.
+retain their upstream identities; this repository publishes only its catalog and
+notes, and the publisher refuses model gateway files for it.
 
 1. Install Go 1.26.5, Python 3, Bash, jq, and curl. From the repository root, run:
 

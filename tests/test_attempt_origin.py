@@ -127,12 +127,5 @@ class AttemptOriginTest(unittest.TestCase):
                     validator.validate(self.body(origin))
                 self.assertFalse(validator.is_valid(self.body({})))
 
-    def test_system_prompt_leaves_argument_examples_to_shared_tools(self):
-        prompt = (Path(__file__).resolve().parents[1] / 'assets/default-system-prompt.txt').read_text()
-        self.assertNotIn('QA_CONFIG_OK', prompt)
-        self.assertNotIn('Example:', prompt)
-        self.assertIn('complete active scenario before acting', prompt)
-        self.assertIn('end the entire campaign', prompt)
-
 
 if __name__ == '__main__': unittest.main()

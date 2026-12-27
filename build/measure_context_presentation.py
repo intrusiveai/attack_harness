@@ -1,6 +1,6 @@
 """Measure the same controlled workflow against selected sources, without model calls.
 
-Select sources/tests with PYTHONPATH; use --source-root for the matching prompt.
+Select sources/tests with PYTHONPATH; --prompt selects Operator's prompt.
 Optional --archive reconstructs the supplied eight-scenario initial/active task
 using its verified bundle and target capability data. It does not replay its model.
 """
@@ -29,14 +29,14 @@ def parts(request, host):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--source-root', type=Path, default=Path('.'))
+    p.add_argument('--prompt', type=Path, default=Path('../operator_sandbox/internal/modes/prompts/attack-simulation.txt'))
     p.add_argument('--contract-source', type=Path, default=Path('../operator_sandbox/schemas'))
     p.add_argument('--archive', type=Path)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--request-output', type=Path)
     args = p.parse_args()
     protocol = Protocol(args.contract_source)
-    prompt = (args.source_root / 'assets/default-system-prompt.txt').read_bytes()
+    prompt = args.prompt.read_bytes()
     bundle = loading_bundle()
     bundle['scenarios'] += [dict(deepcopy(s), scenario_id=s['scenario_id']+'-additional') for s in bundle['scenarios']]
     bundle['coverage']['completion_guidance'] = 'Account for all eight scenarios and their required actions; report unmet requirements.'
