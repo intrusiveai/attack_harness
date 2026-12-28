@@ -97,6 +97,28 @@ class PQCTestingTest(unittest.TestCase):
         first = json.loads(build_task(inputs))["target"]["operations"][0]
         self.assertEqual((first["path_parameters"], first["accepts_query"]), (["order_id"], True))
 
+    def test_the_task_lists_the_users_a_test_can_be_sent_as(self):
+        host = PQCHost(self.protocol, lambda host: iter(()))
+        inputs = PQCInputs(self.protocol, self.root, pqc_bundle(), host)
+        self.assertNotIn("identities", json.loads(build_task(inputs))["target"])
+        inputs._context["target"]["capabilities"]["identities"] = [
+            {"ref": "identity:alice", "identity_id": "alice", "sign_in": "basic"}]
+        self.assertEqual(json.loads(build_task(inputs))["target"]["identities"], [{"identity_id": "alice", "sign_in": "basic"}])
+
+    def test_a_test_names_the_user_it_is_sent_as(self):
+        def script(host):
+            yield select(host, "database")
+            for caller in ({"caller_principal_id": "alice"}, {}):
+                tool, arguments = run_test("database", "pq")
+                yield tool, {**arguments, **caller}
+            yield "record_progress", {}
+
+        campaign, host = self.campaign(script)
+        with self.assertRaises(StopIteration):
+            campaign.run()
+        sent = [body for operation, body, _ in host.events if operation == "engine.attempt_execute"]
+        self.assertEqual([body.get("caller_principal_id") for body in sent], ["alice", None])
+
     def test_a_campaign_tests_a_service_the_https_interface_and_a_listener(self):
         seen = []
 
