@@ -471,6 +471,9 @@ image digests to identify the published bytes; they are not compatibility record
    in **verify-candidate**. If the fix changes source or workflow code, push the
    change to the candidate instead so a new run uses it. An older build keeps
    its unique evidence but cannot replace a newer branch head's rolling tag.
+   If the job fails because the rolling tag still resolves to another image, the
+   unique candidate is already published. Check the tag again before rerunning:
+   a rerun publishes a second candidate of the same source.
 3. If the image exists but catalog publication failed, retry the catalog publisher
    at the **same unique candidate tag**. Replace the example tag below with the
    tag from that build:

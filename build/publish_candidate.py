@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 
 from build.inspect_oci import inspect
 
@@ -241,6 +242,17 @@ def catalog_entry(version, image_digest, contract_package_version, promoted=Fals
             "contract_package_version": validate_contract_version(contract_package_version)}
 
 
+def move_tag(registry, tag, image_digest):
+    """Point a tag at a published image. The registry can still answer with the previous one for a moment."""
+    registry.copy("docker://" + IMAGE + "@" + image_digest, tag)
+    for wait in [5] * 12 + [0]:
+        found = digest(registry.raw(IMAGE + ":" + tag))
+        if found == image_digest:
+            return
+        time.sleep(wait)
+    raise ValueError(f"image tag {tag} still resolves to {found} one minute after it was moved to {image_digest}")
+
+
 def publish(github, registry, directory, branch, source, run_id, gate_status):
     version = version_for(branch)
     if not re.fullmatch(r"[0-9a-f]{40}", source) or not re.fullmatch(r"[0-9]+\.[0-9]+", run_id):
@@ -286,9 +298,7 @@ def publish(github, registry, directory, branch, source, run_id, gate_status):
         raise ValueError("candidate branch was deleted before publication; restore it and rerun")
     if branch_ref["object"]["sha"] != source:
         return "superseded; immutable candidate published without moving version tag"
-    registry.copy("docker://" + IMAGE + "@" + image_digest, version)
-    if digest(registry.raw(IMAGE + ":" + version)) != image_digest:
-        raise ValueError("version tag differs from the published candidate")
+    move_tag(registry, version, image_digest)
     return "candidate image published; catalog workflow dispatched at " + tag
 
 
@@ -353,9 +363,7 @@ def promote(github, registry, number, directory, notes_root=Path(".")):
     # The stable tag freezes this version before latest changes, including across retries.
     github.create_release(version, source, evidence, [handoff, record, notes_path],
                           prerelease=False, notes=notes)
-    registry.copy("docker://" + IMAGE + "@" + image_digest, "latest")
-    if digest(registry.raw(IMAGE + ":latest")) != image_digest:
-        raise ValueError("latest does not resolve to the candidate index")
+    move_tag(registry, "latest", image_digest)
     github.api("actions/workflows/publish-catalog.yml/dispatches", "POST", {"ref": version})
     return "qualified candidate promoted to latest; final catalog workflow dispatched at " + version
 
