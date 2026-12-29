@@ -124,6 +124,24 @@ class FakeRegistry:
         return raw
 
 
+class LaggingRegistry(FakeRegistry):
+    """Answers with a moved tag's previous image for the first reads."""
+    def __init__(self, lag):
+        super().__init__()
+        self.lag, self.previous = lag, {}
+        self.images = {release.IMAGE + ":" + tag: b"previous image" for tag in ("v1.2.3", "latest")}
+
+    def raw(self, reference):
+        previous = self.previous.get(reference)
+        return previous.pop() if previous else super().raw(reference)
+
+    def copy(self, source, tag):
+        reference = release.IMAGE + ":" + tag
+        if reference in self.images:
+            self.previous[reference] = [self.images[reference]] * self.lag
+        super().copy(source, tag)
+
+
 class FakeGitHub:
     def __init__(self):
         self.refs = {BRANCH: SOURCE, "main": MERGE}
@@ -537,6 +555,35 @@ class CandidateWorkflowTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from embedded compatibility"):
             release.catalog_context(self.github, self.registry, tag, SOURCE, self.directory)
         self.assertNotIn(release.IMAGE + ":latest", self.registry.images)
+
+    @patch.object(release.time, "sleep")
+    def test_moved_tag_is_reread_for_a_minute_before_the_job_fails(self, sleep):
+        def promote():
+            return release.promote(self.github, self.registry, 42, self.directory, notes_root=self.directory)
+
+        def waited():
+            seconds = sum(call.args[0] for call in sleep.call_args_list)
+            sleep.reset_mock()
+            return seconds
+
+        previous = release.digest(b"previous image")
+        self.registry = LaggingRegistry(12)
+        self.publish()
+        self.assertEqual(waited(), 60)
+        self.registry.lag = 13
+        with self.assertRaisesRegex(ValueError, "latest still resolves to " + previous):
+            promote()
+        self.assertEqual(waited(), 60)
+        self.assertNotIn({"workflow": "publish-catalog.yml", "ref": "v1.2.3"}, self.github.dispatches)
+        self.registry.images[release.IMAGE + ":latest"] = b"previous image"
+        self.registry.lag = 1
+        promote()
+        self.assertEqual(waited(), 5)
+        self.assertEqual(self.github.dispatches[-1], {"workflow": "publish-catalog.yml", "ref": "v1.2.3"})
+
+        self.github, self.registry = FakeGitHub(), LaggingRegistry(13)
+        with self.assertRaisesRegex(ValueError, "v1.2.3 still resolves to " + previous):
+            self.publish()
 
     def test_new_head_replaces_version_and_requires_matching_merge(self):
         self.publish()
