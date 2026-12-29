@@ -49,7 +49,12 @@ def _target_view(inputs, context, present):
         _, retained = inputs.entry(identifier)
         if retained != content:
             raise ContractError("Target detail reference differs from verified startup.")
-    return present(decode(raw, ORDINARY_LIMIT)["capabilities"], context, inputs.bundle()), resources.keys()
+    caps = decode(raw, ORDINARY_LIMIT)["capabilities"]
+    target = present(caps, context, inputs.bundle())
+    if caps.get("identities"):
+        # Only names: the credentials stay outside the Harness.
+        target["identities"] = [{k: v for k, v in item.items() if k != "ref"} for item in caps["identities"]]
+    return target, resources.keys()
 
 
 def _operation_view(item):

@@ -71,6 +71,20 @@ class ContextPresentationTest(unittest.TestCase):
                     self.assertNotIn(field, endpoint)
         self.assertTrue({'http-route-set', 'state-collection'} <= kinds)
 
+    def test_a_target_with_users_lists_them_and_names_no_credential(self):
+        inputs = ScenarioInputs(self.protocol, self.root, support_bundle(), ScenarioHost(self.protocol))
+        self.assertNotIn('identities', json.loads(build_task(inputs))['target'])
+        fixture = next(f for f in json.loads((self.root / 'fixtures/compact-target-context.json').read_text())
+                       if f['name'] == 'identities')
+        inputs._context['target'] = fixture['target']
+        from operator_contracts.canonical import _canonical_value
+        from operator_contracts.target_context import compact_target_context
+        _, inputs.details = compact_target_context(self.protocol, _canonical_value(fixture['target'], 4 << 20))
+        self.assertEqual(json.loads(build_task(inputs))['target']['identities'], [
+            {'identity_id': 'alice', 'sign_in': 'api_key', 'description': 'An ordinary customer with one open order'},
+            {'identity_id': 'bob', 'sign_in': 'api_key', 'description': 'Another ordinary customer, with no orders'},
+            {'identity_id': 'visitor', 'sign_in': 'api_key'}])
+
 
 if __name__ == '__main__':
     unittest.main()
